@@ -233,6 +233,13 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   </details>
 
   <details class="card set">
+    <summary>🎛️ Uzaktan kumanda <span class="sum" id="sumRf"></span></summary>
+    <div class="body">
+      <div class="small" style="margin-top:12px">Bir tuşu tanıtmak için yanındaki "Öğret"e bas, sonra 30 saniye içinde kumandada o tuşa bas. Kumanda internet olmasa da çalışır.</div>
+      <div id="rfList"></div>
+    </div>
+  </details>
+  <details class="card set">
     <summary>📱 Bildirim ve izleme <span class="sum" id="sumNotif"></span></summary>
     <div class="body">
       <button class="alt" id="notif">Tarayıcı bildirimlerini aç</button>
@@ -547,7 +554,30 @@ $("lightSec").onchange = e => limitChange(e,"lightSeconds");
 $("lightAlarm").onchange = e => setCfg({lightAlarm:e.target.checked});
 
 function setVal(id, v){ const el=$(id); if(document.activeElement !== el) el.value = v; }
+const RF_KEYS = [["A","🛡️ Güvenlik açık"],["B","🔓 Güvenlik kapalı"],["C","🔇 Alarmı sustur"],["D","🚨 Alarmı başlat (panik)"]];
+let rfTimer = null;
+async function rfTeach(n){
+  try{ await update(ref(db,"alarm"),{rfLearn:n}); toast(RF_KEYS[n-1][0]+" tuşuna şimdi kumandadan bas"); }
+  catch(_){ toast("Gönderilemedi"); return; }
+  clearTimeout(rfTimer);
+  rfTimer = setTimeout(async () => { if(alarm.rfLearn){ try{ await update(ref(db,"alarm"),{rfLearn:0}); }catch(_){} toast("Tuş tanıtılamadı, tekrar dene"); } }, 30000);
+}
+function renderRf(){
+  const a = status.alici || {}, m = a.rf || "0000", learning = alarm.rfLearn || 0;
+  const fwOk = parseFloat(a.fw) >= 4.1;
+  let h = fwOk ? "" : '<div class="small" style="margin-top:10px">⚠️ Alıcıya v4.1 yazılımı yüklenmeli.</div>';
+  RF_KEYS.forEach((k,i)=>{
+    const st = learning===i+1 ? "⏳ Kumandada tuşa bas…" : (m[i]==="1" ? "✅ Tanıtıldı" : "Tanıtılmadı");
+    h += '<div class="row"><div><b>'+k[0]+' tuşu</b> · '+k[1]+'<div class="small">'+st+'</div></div><button type="button" class="alt" style="width:auto;margin:0;padding:8px 14px" data-rf="'+(i+1)+'"'+(fwOk?"":" disabled")+'>Öğret</button></div>';
+  });
+  $("rfList").innerHTML = h;
+  $("rfList").querySelectorAll("button[data-rf]").forEach(b => b.onclick = () => rfTeach(+b.dataset.rf));
+  const n = (m.match(/1/g)||[]).length;
+  $("sumRf").textContent = n ? n+"/4 tuş tanıtıldı" : "Tanıtılmadı";
+}
+
 function renderSettings(){
+  renderRf();
   const sBlink = alarm.sirenMode==="blink";
   $("sBlink").className  = sBlink ? "" : "alt";
   $("sSteady").className = sBlink ? "alt" : "";
@@ -658,7 +688,7 @@ const LABEL = {
   boot:["🔌","Alıcı açıldı"], verici_offline:["⚠️","Verici görünmüyor",true], verici_online:["✅","Verici yeniden bağlandı"],
   beam_stuck:["⚠️","Işın uzun süredir kesik",true], light_on:["💡","Işık açıldı"], light_off:["🌑","Işık kapatıldı"]
 };
-const WHO = { verici:"Bariyer", bariyer:"Bariyer", alici:"Alıcı", "alici-buton":"Alıcı düğmesi" };
+const WHO = { verici:"Bariyer", bariyer:"Bariyer", kumanda:"Kumanda", alici:"Alıcı", "alici-buton":"Alıcı düğmesi" };
 function renderLog(){
   const ul=$("log");
   if(!logs.length){ ul.innerHTML='<li class="small">Henüz kayıt yok</li>'; return; }

@@ -115,6 +115,16 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - Telegram: "verici görünmüyor" mesajı kalktı; ışın uzun süre kesik uyarısı devam ediyor.
 - **Henüz yapılmadı:** alıcıya v4.0 yükleme (COM3), kablo çekimi, gerçek alarm denemesi. v4.0 bilgisayarda derlenerek denenmedi; ilk yüklemede hata çıkarsa Serial çıktısını gönder.
 
+## 6g. 433 MHz uzaktan kumanda (alıcı v4.1, 21 Aralık 2026)
+- Parçalar: 4 tuşlu (A-B-C-D) 433 MHz kumanda + **RX470C** alıcı modülü. (Yanındaki kare verici modülü kullanılmıyor.)
+- Bağlantı: RX470C **VCC → ESP32 3V3** (5V'a BAĞLAMA, veri ucu 5V verir ve ESP'yi bozar), **GND → GND**, **DATA → D33** (iki DATA pininden biri yeter), **ANT → 17 cm düz tek damarlı tel**.
+- Kütüphane: Arduino IDE > Kütüphane Yöneticisi > **rc-switch** (sui77) kurulmalı.
+- Tuşlar: **A = Güvenlik açık, B = Güvenlik kapalı (çalan alarmı da keser), C = Alarmı sustur, D = Alarmı başlat (panik; güvenlik kapalıyken de çalar).**
+- Tanıtma: Panel > Ayarlar > **Uzaktan kumanda** > tuşun yanındaki "Öğret" → 30 sn içinde kumandada o tuşa bas. Kodlar kartın kalıcı hafızasında (NVS "rf") saklanır; kumanda internet olmasa da çalışır. Firebase: `alarm/rfLearn` (1-4 = öğrenme bekliyor), `status/alici/rf` ("1011" gibi, hangi tuşlar tanıtıldı).
+- Olay kaydı ve Telegram: by = "kumanda".
+- Basılı tutunca komut 1 sn içinde tekrar uygulanmaz.
+- **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
+
 ## 6d. Güvenlik temizliği adımları (kullanıcı yapacak)
 1. Firebase > Authentication > Settings > User actions: **"Enable create (sign-up)" kapat** (en önemlisi).
 2. ESP hesabının şifresini değiştir: Firebase > Authentication > Users > `esp@bariyer.com` > Delete, sonra **Add user** ile aynı e-posta ve yeni uzun şifre. Sonra bilgisayardaki `secrets.h` içindeki `ESP_PASS`'ı güncelle ve `alici.ino`'yu COM3'e tekrar yükle.

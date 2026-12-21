@@ -1,4 +1,8 @@
-// ALICI (tek ESP32)  |  Sürüm 4.0
+// ALICI (tek ESP32)  |  Sürüm 4.1
+// YENİ (v4.1): 433 MHz uzaktan kumanda (RX470C alıcı modülü). VCC -> 3V3, GND -> GND, DATA -> D33, ANT -> 17 cm tel.
+//            Tuşlar panelden "Öğret" ile tanıtılır (kartın hafızasında saklanır, internet olmasa da çalışır).
+//            A = Güvenlik açık, B = Güvenlik kapalı, C = Alarmı sustur, D = Alarmı başlat (panik).
+//            Gerekli kütüphane: "rc-switch" (sui77) - Arduino IDE > Kütüphane Yöneticisi.
 // YENİ (v4.0): Verici ESP32 kaldırıldı. Bariyerin alarm rölesi 60 m kabloyla DOĞRUDAN bu karta bağlanır:
 //            Bariyer COM -> GND, Bariyer NC -> D27 (+ D27 ile 3V3 arasına 4,7 kΩ direnç, D27 ile GND arasına 100 nF kondansatör).
 //            Kontak 50 ms boyunca kesintisiz açık kalırsa alarm sayılır (uzun kablodaki parazit alarm vermesin).
@@ -30,10 +34,11 @@
 #include <Preferences.h>
 #include <time.h>
 #include <esp_system.h>
+#include <RCSwitch.h>
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "4.0";                 // yazılım sürümü (panelde görünür)
+const char* FW = "4.1";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -45,6 +50,15 @@ const int MUTE_PIN = 14;        // Susturma düğmesi: bir ucu D14, diğer ucu G
 
 const char* AP_NAME = "Bariyer-Alici-Kurulum";
 
+const int RF_PIN = 33;                   // 433 MHz alıcı DATA
+RCSwitch rf;
+Preferences rfPrefs;
+volatile unsigned long rfCode[4] = {0, 0, 0, 0};   // A, B, C, D tuşlarının kodları (0 = öğretilmedi)
+volatile int rfLearn = 0;            // panelden: 1-4 = o tuşu öğrenmeyi bekle
+volatile bool rfLearnDone = false;   // öğrenildi, Firebase'e yazılacak
+volatile int rfArmCmd = -1;          // kumandadan: 1 = güvenlik aç, 0 = kapat (Firebase'e yazılacak)
+volatile bool rfMuteLog = false;     // kumandayla susturuldu
+volatile bool alarmByRemote = false; // son alarm kumandadan (panik)
 const int BEAM_PIN = 27;                 // bariyer NC kontağı (COM -> GND)
 const unsigned long BEAM_DEBOUNCE = 50;  // kontak bu kadar ms kesintisiz açık kalırsa gerçek kesinti sayılır
 const unsigned long BEAM_COOLDOWN = 3000;// iki alarm arası en az 3 sn
@@ -269,6 +283,51 @@ const char* bootReason() {
     case ESP_RST_SW: return "yeniden başlatıldı";
     case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "yazılım hatası";
     default: return "başka bir neden";
+  }
+}
+
+void doMute();
+// ---------------------------------------------------------------- 433 MHz kumanda
+void rfLoad() {
+  rfPrefs.begin("rf", false);
+  for (int i = 0; i < 4; i++) rfCode[i] = rfPrefs.getULong((String("k") + i).c_str(), 0);
+}
+void rfHandle(unsigned long v) {
+  if (rfLearn >= 1 && rfLearn <= 4) {                 // öğrenme modu: gelen kodu o tuşa kaydet
+    int k = rfLearn - 1;
+    for (int i = 0; i < 4; i++) if (i != k && rfCode[i] == v) { rfCode[i] = 0; rfPrefs.putULong((String("k") + i).c_str(), 0); }
+    rfCode[k] = v; rfPrefs.putULong((String("k") + k).c_str(), v);
+    rfLearn = 0; rfLearnDone = true;
+    Serial.printf("KUMANDA: %c tusu ogrenildi (kod %lu)\n", 'A' + k, v);
+    return;
+  }
+  int k = -1;
+  for (int i = 0; i < 4; i++) if (rfCode[i] && rfCode[i] == v) k = i;
+  if (k < 0) { Serial.printf("KUMANDA: bilinmeyen kod %lu\n", v); return; }
+  Serial.printf("KUMANDA: %c tusu\n", 'A' + k);
+  if (k == 0) { armed = true; rfArmCmd = 1; }
+  else if (k == 1) {
+    armed = false; rfArmCmd = 0;
+    if (sirenOn || alarmActive) { testUntil = 0; sirenOn = false; alarmActive = false; }
+  }
+  else if (k == 2) { if (sirenOn || alarmActive) { doMute(); rfMuteLog = true; } }
+  else if (k == 3) { rxAlarms++; sirenOn = true; alarmActive = true; fbPending = true; alarmSeq++; alarmNotifyPending = true; alarmByRemote = true; }
+}
+void rfTask(void*) {
+  rfLoad();
+  rf.enableReceive(digitalPinToInterrupt(RF_PIN));
+  unsigned long lastV = 0, lastT = 0;
+  for (;;) {
+    if (rf.available()) {
+      unsigned long v = rf.getReceivedValue();
+      rf.resetAvailable();
+      unsigned long now = millis();
+      if (v != 0 && rf.getReceivedBitlength() >= 12) {
+        if (v != lastV || now - lastT > 1000) rfHandle(v);   // basılı tutunca tekrar tekrar uygulanmasın
+        lastV = v; lastT = now;
+      }
+    }
+    vTaskDelay(10 / portTICK_PERIOD_MS);
   }
 }
 
@@ -534,6 +593,7 @@ void setup() {
   loadCreds();
   WiFi.mode(WIFI_STA);
   xTaskCreate(beamTask, "beam", 3072, NULL, 2, NULL);
+  xTaskCreate(rfTask, "rf", 4096, NULL, 2, NULL);
   xTaskCreate(uiTask, "ui", 4096, NULL, 1, NULL);
   xTaskCreate(outputTask, "out", 4096, NULL, 1, NULL);
 
@@ -611,7 +671,8 @@ void loop() {
       Serial.printf("ALARM! Firebase'e yaziliyor (alinan toplam: %lu, yok sayilan: %lu)\n", rxAlarms, ignoredAlarms);
       if (dbPatch("/alarm", "{\"triggered\":true,\"siren\":true,\"lastTrigger\":{\".sv\":\"timestamp\"}}")) {
         fbPending = false;
-        logEvent("alarm", "bariyer");
+        logEvent("alarm", alarmByRemote ? "kumanda" : "bariyer");
+        alarmByRemote = false;
       }
     }
     // 2) Süre dolduysa Firebase'e "siren kapalı" yaz
@@ -623,7 +684,8 @@ void loop() {
       if (alarmActive) mutePending = false;
       else if (dbPatch("/alarm", "{\"siren\":false,\"triggered\":false}")) {
         mutePending = false;
-        if (muteKind == 1) { logEvent("mute", "alici-buton"); notify("🔇 Alarm alıcı düğmesiyle susturuldu."); }
+        if (muteKind == 1 && rfMuteLog) { rfMuteLog = false; logEvent("mute", "kumanda"); notify("🔇 Alarm kumandayla susturuldu."); }
+        else if (muteKind == 1) { logEvent("mute", "alici-buton"); notify("🔇 Alarm alıcı düğmesiyle susturuldu."); }
         else { logEvent("automute", "alici"); notify("🔇 Alarm kendiliğinden susturuldu (otomatik susturma)."); }
       }
     }
@@ -632,10 +694,24 @@ void loop() {
     if (evVerOff) { if (logEvent("verici_offline", "alici")) evVerOff = false; }
     if (evVerOn)  { if (logEvent("verici_online", "alici")) evVerOn = false; }
     if (evBeam)   { if (logEvent("beam_stuck", "alici")) evBeam = false; }
+    // 2d) Kumanda: güvenlik aç/kapat ve öğrenilen tuşu Firebase'e yaz
+    if (rfArmCmd >= 0) {
+      int c = rfArmCmd;
+      if (dbPatch("/alarm", c ? "{\"armed\":true}" : "{\"armed\":false,\"siren\":false,\"triggered\":false}")) {
+        rfArmCmd = -1; logEvent(c ? "arm" : "disarm", "kumanda");
+        notify(c ? "🛡️ Güvenlik kumandayla açıldı." : "🔓 Güvenlik kumandayla kapatıldı.");
+      }
+    }
+    if (rfLearnDone) {
+      if (dbPatch("/alarm", "{\"rfLearn\":0}")) rfLearnDone = false;
+      lastStatus = 0;                                  // öğrenilen tuşlar panele hemen yazılsın
+    }
     // 3) Panel durumunu oku
     String r = dbGet("/alarm");
     if (r != "") {
-      armed = r.indexOf("\"armed\":true") >= 0;
+      if (rfArmCmd < 0) armed = r.indexOf("\"armed\":true") >= 0;   // kumanda komutu yazılmadan üzerine yazma
+      int rl = r.indexOf("\"rfLearn\":");
+      if (!rfLearnDone) rfLearn = (rl >= 0) ? r.substring(rl + 10).toInt() : 0;
       bool fbSiren = r.indexOf("\"siren\":true") >= 0;
       int i = r.indexOf("\"sirenSeconds\":");
       sirenSeconds = (i >= 0) ? r.substring(i + 15).toInt() : 60;
@@ -686,7 +762,7 @@ void loop() {
     // 4) Cihaz durumunu panele bildir (20 sn'de bir)
     if (lastStatus == 0 || vSeen || millis() - lastStatus > 20000) {   // ışın durumu değişince hemen
       vSeen = false;
-      String j = String("{\"alici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"rssi\":") + WiFi.RSSI() + ",\"fw\":\"" + FW + "\",\"wired\":true,\"contact\":" + (vContact ? "true" : "false") + "}}";
+      String j = String("{\"alici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"rssi\":") + WiFi.RSSI() + ",\"fw\":\"" + FW + "\",\"wired\":true,\"rf\":\"" + (rfCode[0] ? "1" : "0") + (rfCode[1] ? "1" : "0") + (rfCode[2] ? "1" : "0") + (rfCode[3] ? "1" : "0") + "\",\"contact\":" + (vContact ? "true" : "false") + "}}";
       if (dbPatch("/status", j)) lastStatus = millis(); else vSeen = true;
     }
   }
