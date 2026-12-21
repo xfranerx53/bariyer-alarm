@@ -1,5 +1,8 @@
-// ALICI (ESP32 #2)  |  Sürüm 3.7
-// Görevi: vericiden ESP-NOW ile alarm almak, siren rölesini çekmek,
+// ALICI (tek ESP32)  |  Sürüm 4.0
+// YENİ (v4.0): Verici ESP32 kaldırıldı. Bariyerin alarm rölesi 60 m kabloyla DOĞRUDAN bu karta bağlanır:
+//            Bariyer COM -> GND, Bariyer NC -> D27 (+ D27 ile 3V3 arasına 4,7 kΩ direnç, D27 ile GND arasına 100 nF kondansatör).
+//            Kontak 50 ms boyunca kesintisiz açık kalırsa alarm sayılır (uzun kablodaki parazit alarm vermesin).
+// Görevi: bariyer kontağını izlemek, siren rölesini çekmek,
 // Firebase'e bildirmek, panelden gelen komutları (sustur, test, süre, devre dışı) uygulamak.
 // YENİ (v3): Wi-Fi telefondan ayarlanır. BOOT tuşuna kart açıkken 3 saniye basınca
 //            kart "Bariyer-Alici-Kurulum" adında kendi Wi-Fi ağını açar, telefondan bağlanıp
@@ -25,13 +28,12 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
-#include <esp_now.h>
 #include <time.h>
 #include <esp_system.h>
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "3.7";                 // yazılım sürümü (panelde görünür)
+const char* FW = "4.0";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -43,9 +45,9 @@ const int MUTE_PIN = 14;        // Susturma düğmesi: bir ucu D14, diğer ucu G
 
 const char* AP_NAME = "Bariyer-Alici-Kurulum";
 
-typedef struct { uint32_t magic; uint8_t type; uint8_t contact; } Msg;
-const uint32_t MAGIC = 0xB4A10002;       // verici ile aynı olmalı
-const uint8_t T_ALARM = 1, T_BEAT = 2;
+const int BEAM_PIN = 27;                 // bariyer NC kontağı (COM -> GND)
+const unsigned long BEAM_DEBOUNCE = 50;  // kontak bu kadar ms kesintisiz açık kalırsa gerçek kesinti sayılır
+const unsigned long BEAM_COOLDOWN = 3000;// iki alarm arası en az 3 sn
 
 Preferences prefs;
 WebServer server(80);
@@ -62,7 +64,7 @@ volatile bool armed = true;          // Firebase'den okunur; okunamazsa etkin sa
 volatile bool sirenOn = false;
 volatile bool fbPending = false;     // Firebase'e yazılacak alarm var
 volatile bool offPending = false;    // süre dolduğu için Firebase'e "siren kapalı" yazılacak
-volatile bool vSeen = false;         // vericiden kalp atışı geldi
+volatile bool vSeen = true;          // bariyer durumu değişti, panele hemen yazılsın
 volatile uint8_t vContact = 0;       // 1 = bariyer kontağı açık
 volatile unsigned long testUntil = 0;
 unsigned long lastStatus = 0, lastMacPrint = 0;
@@ -166,33 +168,41 @@ void parseSchedules(const String& r) {
   schedCnt = n;                                    // sayı en son yazılır
 }
 
-// ---------------------------------------------------------------- ESP-NOW
-void handleMsg(const uint8_t* data, int len) {
-  if (len != sizeof(Msg)) return;
-  Msg m; memcpy(&m, data, sizeof(m));
-  if (m.magic != MAGIC) return;
-  if (m.type == T_ALARM) {
-    rxAlarms++;
-    if (!contactSince) contactSince = millis();
-    if (armed && schedActiveNow) {
-      if (!alarmActive || sirenRepeat) { sirenOn = true; alarmActive = true; fbPending = true; alarmSeq++; alarmNotifyPending = true; }
-      else ignoredAlarms++;     // aynı alarm içinde tekrar kesinti: siren yeniden çalmaz
-    }
-  } else if (m.type == T_BEAT) {
-    vContact = m.contact; vSeen = true;
-    lastBeatMs = millis();
-    if (m.contact) { if (!contactSince) contactSince = millis(); } else contactSince = 0;
+// ---------------------------------------------------------------- bariyer kontağı (kablolu)
+void triggerAlarm() {
+  rxAlarms++;
+  if (armed && schedActiveNow) {
+    if (!alarmActive || sirenRepeat) { sirenOn = true; alarmActive = true; fbPending = true; alarmSeq++; alarmNotifyPending = true; }
+    else ignoredAlarms++;     // aynı alarm içinde tekrar kesinti: siren yeniden çalmaz
   }
 }
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) { handleMsg(data, len); }
-#else
-void onRecv(const uint8_t* mac, const uint8_t* data, int len) { handleMsg(data, len); }
-#endif
-void initEspNow() {
-  esp_now_deinit();
-  if (esp_now_init() != ESP_OK) { Serial.println("ESP-NOW baslatilamadi!"); return; }
-  esp_now_register_recv_cb(onRecv);
+// Kontağı 5 ms'de bir okur. Uzun kablodaki kısa parazitler (50 ms'den kısa) yok sayılır.
+void beamTask(void*) {
+  pinMode(BEAM_PIN, INPUT_PULLUP);
+  bool stable = digitalRead(BEAM_PIN) == HIGH;   // true = kontak açık (ışın kesik / kablo kopuk)
+  unsigned long changeAt = 0, lastAlarmAt = 0;
+  bool pendingAlarm = false;
+  vContact = stable; if (stable) contactSince = millis();
+  for (;;) {
+    bool raw = digitalRead(BEAM_PIN) == HIGH;
+    unsigned long now = millis();
+    if (raw != stable) {
+      if (!changeAt) changeAt = now;
+      if (now - changeAt >= BEAM_DEBOUNCE) {
+        stable = raw; changeAt = 0;
+        vContact = stable; vSeen = true;
+        if (stable) { if (!contactSince) contactSince = now; pendingAlarm = true; }
+        else contactSince = 0;
+      }
+    } else changeAt = 0;
+    if (pendingAlarm && (lastAlarmAt == 0 || now - lastAlarmAt > BEAM_COOLDOWN)) {
+      pendingAlarm = false; lastAlarmAt = now;
+      Serial.println("ISIN KESILDI!");
+      triggerAlarm();
+    }
+    lastBeatMs = now;
+    vTaskDelay(5 / portTICK_PERIOD_MS);
+  }
 }
 
 // ---------------------------------------------------------------- bildirim (Telegram) ve düğme
@@ -441,7 +451,6 @@ void startPortal() {
   server.onNotFound([]() { server.sendHeader("Location", "http://192.168.4.1/", true); server.send(302, "text/plain", ""); });
   server.begin();
   portalMode = true;
-  initEspNow();                    // mod değişince ESP-NOW'u yeniden başlat; siren kurulum sırasında da çalışır
   lastRetry = millis();
 }
 
@@ -524,7 +533,7 @@ void setup() {
   configTime(3 * 3600, 0, "pool.ntp.org", "time.google.com");   // Türkiye saati (UTC+3)
   loadCreds();
   WiFi.mode(WIFI_STA);
-  initEspNow();
+  xTaskCreate(beamTask, "beam", 3072, NULL, 2, NULL);
   xTaskCreate(uiTask, "ui", 4096, NULL, 1, NULL);
   xTaskCreate(outputTask, "out", 4096, NULL, 1, NULL);
 
@@ -599,10 +608,10 @@ void loop() {
     }
     // 1) Bekleyen alarmı Firebase'e bildir
     if (fbPending) {
-      Serial.printf("ESP-NOW ALARM! Firebase'e yaziliyor (alinan toplam: %lu, yok sayilan: %lu)\n", rxAlarms, ignoredAlarms);
+      Serial.printf("ALARM! Firebase'e yaziliyor (alinan toplam: %lu, yok sayilan: %lu)\n", rxAlarms, ignoredAlarms);
       if (dbPatch("/alarm", "{\"triggered\":true,\"siren\":true,\"lastTrigger\":{\".sv\":\"timestamp\"}}")) {
         fbPending = false;
-        logEvent("alarm", "verici");
+        logEvent("alarm", "bariyer");
       }
     }
     // 2) Süre dolduysa Firebase'e "siren kapalı" yaz
@@ -675,29 +684,19 @@ void loop() {
       Serial.println(sirenOn ? "SIREN ACIK" : "siren kapali");
     }
     // 4) Cihaz durumunu panele bildir (20 sn'de bir)
-    if (lastStatus == 0 || millis() - lastStatus > 20000) {
-      String j = String("{\"alici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"rssi\":") + WiFi.RSSI() + ",\"fw\":\"" + FW + "\"}";
-      if (vSeen) {
-        vSeen = false;
-        j += String(",\"verici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"contact\":") + (vContact ? "true" : "false") + "}";
-      }
-      j += "}";
-      if (dbPatch("/status", j)) lastStatus = millis();
+    if (lastStatus == 0 || vSeen || millis() - lastStatus > 20000) {   // ışın durumu değişince hemen
+      vSeen = false;
+      String j = String("{\"alici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"rssi\":") + WiFi.RSSI() + ",\"fw\":\"" + FW + "\",\"wired\":true,\"contact\":" + (vContact ? "true" : "false") + "}}";
+      if (dbPatch("/status", j)) lastStatus = millis(); else vSeen = true;
     }
   }
   
-  // Verici ve ışın izleme (Firebase'e bağlı değil)
+  // Işın izleme (Firebase'e bağlı değil): ışın uzun süre kesik kalırsa uyar
   {
     unsigned long nm = millis();
-    bool vAlive = (nm - lastBeatMs) < 100000UL;
-    if (!vAlive && !vOffNotified) {
-      vOffNotified = true; evVerOff = true;
-      notify("⚠️ Verici (bariyer) 100 saniyedir görünmüyor. Elektriği veya sinyali kesilmiş olabilir; bariyer şu an korumuyor olabilir.");
-    }
-    if (vAlive && vOffNotified) { vOffNotified = false; evVerOn = true; notify("✅ Verici yeniden bağlandı."); }
     unsigned long cs = contactSince;
     if (!cs) beamNotified = false;
-    else if (vAlive && !beamNotified && beamWarnMin > 0 && nm - cs > (unsigned long)beamWarnMin * 60000UL) {
+    else if (!beamNotified && beamWarnMin > 0 && nm - cs > (unsigned long)beamWarnMin * 60000UL) {
       beamNotified = true; evBeam = true;
       notify(String("⚠️ Bariyer ışını ") + (int)beamWarnMin + " dakikadır kesik görünüyor. Kablo kopmuş, bariyer kaymış veya önünde engel olabilir.");
     }

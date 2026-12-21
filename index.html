@@ -155,8 +155,7 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   <div class="card">
     <h2>Cihazlar</h2>
     <div class="row"><div><b>Alıcı</b><div class="small" id="aliciInfo">—</div></div><span class="chip na" id="aliciChip">—</span></div>
-    <div class="row"><div><b>Verici</b><div class="small" id="vericiInfo">—</div></div><span class="chip na" id="vericiChip">—</span></div>
-    <div class="row"><div><b>Bariyer ışını</b><div class="small" id="beamInfo">Vericiden gelen son bilgi</div></div><span class="chip na" id="beamChip">—</span></div>
+    <div class="row"><div><b>Bariyer ışını</b><div class="small" id="beamInfo">Kablolu bağlantıdan gelen son bilgi</div></div><span class="chip na" id="beamChip">—</span></div>
   </div>
 
   <h2 style="margin:20px 4px 10px">Ayarlar</h2>
@@ -246,13 +245,13 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
         <div class="two"><button id="tgSave">Kaydet</button><button id="tgTest" class="alt">Test mesajı</button></div>
         <div class="small" id="tgInfo" style="margin-top:6px"></div>
         <button class="link hidden" id="tgDel">Telegram bilgisini sil</button>
-        <div class="small">Alarm, verici çevrimdışı, ışın uzun süre kesik, kart açıldı ve alarm susturuldu olaylarında mesaj gelir. Bilgi bir kez kaydedilir, güvenlik için ekranda gösterilmez.</div>
+        <div class="small">Alarm, ışın uzun süre kesik, kart açıldı ve alarm susturuldu olaylarında mesaj gelir. Bilgi bir kez kaydedilir, güvenlik için ekranda gösterilmez.</div>
       </div>
 
       <div class="field">
         <label for="beamWarn">Işın kaç dakika kesik kalırsa uyarılsın?</label>
         <input id="beamWarn" type="number" inputmode="numeric" min="0" step="1" placeholder="10">
-        <div class="small">0 yazarsan bu uyarı kapanır. Boş bırakırsan 10 dakika olur. Bariyer vericiye bağlı değilken de ışın "kesik" görünür.</div>
+        <div class="small">0 yazarsan bu uyarı kapanır. Boş bırakırsan 10 dakika olur. Bariyer kablosu alıcıya bağlı değilken veya kablo koptuğunda da ışın "kesik" görünür.</div>
       </div>
 
       <div class="field">
@@ -638,26 +637,19 @@ function renderHero(){
 
 function renderDevices(){
   const ONLINE = 100000;
-  const a = status.alici, v = status.verici;
+  const a = status.alici;
   if(a && a.lastSeen){
     const on = now()-a.lastSeen < ONLINE;
     setChip("aliciChip", on?"ok":"bad", on?"Çevrimiçi":"Çevrimdışı"); trackDev("alici","Alıcı",on);
     $("aliciInfo").textContent = ago(a.lastSeen) + (a.rssi ? " · Wi-Fi sinyal "+a.rssi+" dBm" : "") + (a.fw ? " · yazılım v"+a.fw : " · eski yazılım");
   }else{ setChip("aliciChip","na","Bilgi yok"); $("aliciInfo").textContent="Henüz bilgi gelmedi"; }
 
-  if(v && v.lastSeen){
-    const on = now()-v.lastSeen < ONLINE;
-    setChip("vericiChip", on?"ok":"bad", on?"Çevrimiçi":"Çevrimdışı"); trackDev("verici","Verici",on);
-    $("vericiInfo").textContent = ago(v.lastSeen);
-    if(on){
-      if(v.contact){ setChip("beamChip","bad","Kesik / bağlı değil"); }
-      else { setChip("beamChip","ok","Normal"); }
-      $("beamInfo").textContent = v.contact ? "Kontak açık: ışın kesik veya kablo bağlı değil" : "Kontak kapalı: ışın sağlam";
-    }else{ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Verici çevrimdışı"; }
-  }else{
-    setChip("vericiChip","na","Bilgi yok"); $("vericiInfo").textContent="Henüz bilgi gelmedi";
-    setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Vericiden bilgi bekleniyor";
-  }
+  const aOn = a && a.lastSeen && now()-a.lastSeen < ONLINE;
+  if(aOn && a.contact !== undefined){
+    if(a.contact) setChip("beamChip","bad","Kesik / bağlı değil"); else setChip("beamChip","ok","Normal");
+    $("beamInfo").textContent = a.contact ? "Kontak açık: ışın kesik veya kablo kopuk / bağlı değil" : "Kontak kapalı: ışın sağlam";
+  }else if(aOn){ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Alıcıya v4.0 (kablolu) yazılımı yüklenmeli"; }
+  else{ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Alıcı çevrimdışı"; }
 }
 
 const LABEL = {
@@ -666,7 +658,7 @@ const LABEL = {
   boot:["🔌","Alıcı açıldı"], verici_offline:["⚠️","Verici görünmüyor",true], verici_online:["✅","Verici yeniden bağlandı"],
   beam_stuck:["⚠️","Işın uzun süredir kesik",true], light_on:["💡","Işık açıldı"], light_off:["🌑","Işık kapatıldı"]
 };
-const WHO = { verici:"Bariyer", alici:"Alıcı", "alici-buton":"Alıcı düğmesi" };
+const WHO = { verici:"Bariyer", bariyer:"Bariyer", alici:"Alıcı", "alici-buton":"Alıcı düğmesi" };
 function renderLog(){
   const ul=$("log");
   if(!logs.length){ ul.innerHTML='<li class="small">Henüz kayıt yok</li>'; return; }

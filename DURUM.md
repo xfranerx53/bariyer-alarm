@@ -1,4 +1,6 @@
-# DURUM (Son güncelleme: 18 Ekim 2026, gece)
+# DURUM (Son güncelleme: 21 Aralık 2026)
+
+> **21 Aralık 2026 BÜYÜK DEĞİŞİKLİK:** Verici ESP32 iptal edildi. Bariyer alarm rölesi 60 m kabloyla doğrudan alıcı ESP32'ye bağlanıyor (bkz. bölüm 6f). Aşağıdaki eski bölümlerde geçen "verici", "ESP-NOW", "kalp atışı" bilgileri artık geçersiz.
 
 > **Yeni bir Claude sohbetine başlıyorsan:** Bu repo zip'ini sohbete yükle. Claude bu dosyayı okuyup kaldığımız yerden devam eder.
 > **Claude için kural:** Her cevabın sonunda güncel `DURUM.md` dosyasını ver. Kullanıcı bunu GitHub'a yükleyecek.
@@ -8,11 +10,10 @@
 index.html               panel (GitHub Pages yayınlar)
 manifest.webmanifest     panelin "uygulama" bilgisi (PWA: ad, simge, tam ekran)
 sw.js                    servis çalışanı (PWA: panel kabuğunu hafızada tutar, internet yokken boş ekran yerine açılır)
-icons/                   uygulama simgeleri (icon-192, icon-512, icon-maskable-512, apple-touch-icon)
+icon-*.png, apple-touch-icon.png  uygulama simgeleri (icon-192, icon-512, icon-maskable-512, apple-touch-icon)
 alici.ino                alıcı ESP32 kodu (COM3)
 secrets.example.h        secrets.h ÖRNEĞİ (gerçek secrets.h repoda YOK, sadece kullanıcının bilgisayarında)
 .gitignore               secrets.h dosyasının GitHub'a yüklenmesini engeller
-verici.ino               verici ESP32 kodu (COM6)
 database.rules.json      Firebase Realtime Database kuralları (Firebase konsoluna yapıştırılan kopya)
 ABT-I100-MANUAL.pdf      bariyerin kullanım kılavuzu
 DURUM.md                 bu dosya
@@ -71,7 +72,7 @@ ALICI --Wi-Fi--> FIREBASE Realtime Database <--> PANEL (GitHub Pages, index.html
 ## 6. Yazılım durumu
 | Parça | Dosya | Durum |
 |---|---|---|
-| Panel (web) | `index.html` + `manifest.webmanifest` + `sw.js` + `icons/` | v2 yayında ve çalışıyor. **Yeni (henüz yüklenmedi):** telefona uygulama olarak kurulum (PWA) ve **birden fazla zamanlama programı**. Bunlar için 4 yeni parça + değişen `index.html` GitHub'a yüklenmeli (bkz. 6e). |
+| Panel (web) | `index.html` + `manifest.webmanifest` + `sw.js` + simge png dosyaları | v2 yayında ve çalışıyor. **Yeni (henüz yüklenmedi):** telefona uygulama olarak kurulum (PWA) ve **birden fazla zamanlama programı**. Bunlar için 4 yeni parça + değişen `index.html` GitHub'a yüklenmeli (bkz. 6e). |
 | Alıcı kodu | `alici.ino` | **v3.7 hazır, henüz yüklenmedi** (v3: telefondan Wi-Fi kurulumu + ışık kontrolü; v3.5: ayarlanabilir otomatik susturma + zamanlama; v3.6: Telegram, izleme, düğme, nabız; v3.7: birden fazla zamanlama programı. v3.6 da hiç yüklenmemişti, v3.7 hepsini birlikte getirir). v2 yüklü ve çalışıyor (COM3). Verici koduna dokunulmadı, tekrar yüklemek gerekmez. |
 | Verici kodu | `verici.ino` | **v2 yüklü ve çalışıyor** (COM6). |
 
@@ -100,8 +101,19 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - Servis çalışanı (`sw.js`): `index.html` önce ağdan alınır (hep güncel), ağ yoksa hafızadaki kopya açılır; simgeler ve Firebase betikleri (sürüm numaralı) hafızada tutulur. Canlı veri (alarm durumu) hafızaya hiç alınmaz. Dosyalar göreli yolla yazıldı, GitHub Pages'in `/bariyer-alarm/` alt yolunda çalışır.
 - **PWA bildirim YOK:** uygulama kapalıyken telefona bildirim (FCM) hâlâ sunucu gerektirir; uyarı için Telegram kullanılır (6c). Tarayıcı bildirimi sadece uygulama/sayfa açıkken gelir.
 - **Çoklu zamanlama:** bkz. 6a. Panel, alıcı yazılımı v3.7'den eskiyse ve 2+ program varsa Zamanlama kartında uyarı gösterir (eski alıcı sadece ilk programı uygular). Doğrulama: alıcı mantığı ve panel mantığı bilgisayarda aynı 9 gün/saat senaryosuyla denendi, ikisi de doğru. **Gerçek cihazda (alıcıya v3.7 yükleyip) henüz denenmedi.**
-- **Yüklenecek dosyalar (GitHub, tek tek):** `index.html` (değişti), `manifest.webmanifest`, `sw.js`, `icons/` içindeki 4 png (yeni; GitHub'da "Add file > Upload files" ile `icons` klasörüyle birlikte sürüklenebilir), `DURUM.md`, `README.md`. Alıcı için `alici.ino` (Arduino'dan COM3'e yükle). Verici değişmedi.
+- **Yüklenecek dosyalar (GitHub, tek tek):** `index.html` (değişti), `manifest.webmanifest`, `sw.js`, 4 png simge (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`; klasör YOK, hepsi ana klasörde, telefondan tek tek yüklenebilsin diye), `DURUM.md`, `README.md`. Alıcı için `alici.ino` (Arduino'dan COM3'e yükle). Verici değişmedi.
 - Panel yayına girince telefondaki eski sayfa bir kez yenilenmeyebilir; uygulamayı kapatıp açmak yeter.
+
+## 6f. Kablolu bağlantı (alıcı v4.0, 21 Aralık 2026)
+- Verici ESP32 ve ESP-NOW kaldırıldı; `verici.ino` repodan silindi (eski commit geçmişinde durur).
+- Bağlantı: bariyerin ALICI biriminde ③ COM → 60 m kablo → alıcı ESP32 **GND**; ④ NC → 60 m kablo → alıcı ESP32 **D27**.
+- Uzun kablo parazit toplar. Önerilen: **çift bükümlü (tercihen blendajlı) kablo** (ör. alarm kablosu / CAT5'ten bir çift); ESP tarafında **D27–3V3 arası 4,7 kΩ direnç** ve **D27–GND arası 100 nF kondansatör** (ESP'ye en yakın yerde). Blendaj sadece ESP tarafında GND'ye bağlanır. Kablo 220V hatlarıyla aynı borudan geçmesin.
+- Yazılım: D27 5 ms'de bir okunur; kontak **50 ms kesintisiz açık** kalırsa kesinti sayılır (kısa parazit alarm vermez); iki alarm arası en az 3 sn.
+- Kablo kopunca NC kontağı açık görünür → alarm verir (güvenli taraf). Kablo kısa devre edilirse (iki tel birleştirilirse) bu fark edilmez; gerekirse ileride hat sonu direnci eklenir.
+- Firebase: `status/alici` artık `contact` ve `wired:true` içerir; `status/verici` kullanılmaz. Işın durumu değişince panele hemen yazılır. Olay kaydında alarm `by: "bariyer"`.
+- Panel: "Verici" satırı kaldırıldı; "Bariyer ışını" alıcıdan gelir. Alıcıda v4.0 yoksa "Alıcıya v4.0 yazılımı yüklenmeli" yazar.
+- Telegram: "verici görünmüyor" mesajı kalktı; ışın uzun süre kesik uyarısı devam ediyor.
+- **Henüz yapılmadı:** alıcıya v4.0 yükleme (COM3), kablo çekimi, gerçek alarm denemesi. v4.0 bilgisayarda derlenerek denenmedi; ilk yüklemede hata çıkarsa Serial çıktısını gönder.
 
 ## 6d. Güvenlik temizliği adımları (kullanıcı yapacak)
 1. Firebase > Authentication > Settings > User actions: **"Enable create (sign-up)" kapat** (en önemlisi).
