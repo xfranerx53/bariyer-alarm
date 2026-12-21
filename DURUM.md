@@ -125,7 +125,7 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - Basılı tutunca komut 1 sn içinde tekrar uygulanmaz.
 - **v4.2:** kumanda gecikmesi için alıcı toleransı 80, rf görevi 2 ms, ana döngü kumanda komutunda beklemeden Firebase'e yazar. Donanım önerisi: anten 17,3 cm düz ve dik, ESP32/röle/kablolardan uzak; RX470C VCC-GND arasına 100 nF kondansatör.
 - **v4.3:** panel komutlarının alıcıya 7-8 sn geç ulaşması giderildi: Firebase bağlantısı açık tutuluyor (HTTPClient setReuse, tek WiFiClientSecure). Beklenen gecikme ~1 sn. Okuma sıklığı 1 sn (Firebase ücretsiz kota için daha sık yapılmadı).
-- **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
+- **v4.4:** kumanda tekrarları süzülüyor (A/B aynı duruma tekrar basınca kayıt ve Telegram yok, D alarm sürerken yok sayılır, B yazılmamış alarmı iptal eder). 21 Aralık: kumanda cihazda denendi, 4 tuş da tanınıyor ✅
 
 ## 6d. Güvenlik temizliği adımları (kullanıcı yapacak)
 1. Firebase > Authentication > Settings > User actions: **"Enable create (sign-up)" kapat** (en önemlisi).

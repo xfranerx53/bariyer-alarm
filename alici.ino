@@ -1,4 +1,6 @@
-// ALICI (tek ESP32)  |  Sürüm 4.3
+// ALICI (tek ESP32)  |  Sürüm 4.4
+// YENİ (v4.4): Kumanda: zaten açıkken A, zaten kapalıyken B tekrar kayıt/Telegram üretmez; alarm sürerken D tekrar
+//            alarm yazmaz; B, henüz Firebase'e yazılmamış alarmı iptal eder (alarm tekrar "çalıyor" görünmez).
 // YENİ (v4.3): Panel komutları hızlandı (7-8 sn -> ~1 sn). Firebase bağlantısı her istekte yeniden kurulmuyor,
 //            açık tutuluyor (her yeni güvenli bağlantı ESP32'de 1-2 sn sürüyordu).
 // YENİ (v4.2): Kumanda daha hızlı: alıcı toleransı artırıldı (zayıf/bozuk sinyal de çözülür), kumanda komutu gelince
@@ -42,7 +44,7 @@
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "4.3";                 // yazılım sürümü (panelde görünür)
+const char* FW = "4.4";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -309,12 +311,14 @@ void rfHandle(unsigned long v) {
   for (int i = 0; i < 4; i++) if (rfCode[i] && rfCode[i] == v) k = i;
   if (k < 0) { Serial.printf("KUMANDA: bilinmeyen kod %lu\n", v); return; }
   Serial.printf("KUMANDA: %c tusu\n", 'A' + k);
-  if (k == 0) { armed = true; rfArmCmd = 1; }
+  if (k == 0) { if (!armed || rfArmCmd == 0) { armed = true; rfArmCmd = 1; } }
   else if (k == 1) {
-    armed = false; rfArmCmd = 0;
-    if (sirenOn || alarmActive) { testUntil = 0; sirenOn = false; alarmActive = false; }
+    bool ringing = sirenOn || alarmActive;
+    if (armed || ringing || rfArmCmd == 1) { armed = false; rfArmCmd = 0; }
+    if (ringing) { testUntil = 0; sirenOn = false; alarmActive = false; fbPending = false; alarmByRemote = false; }
   }
   else if (k == 2) { if (sirenOn || alarmActive) { doMute(); rfMuteLog = true; } }
+  else if (k == 3 && alarmActive) { /* alarm zaten çalıyor */ }
   else if (k == 3) { rxAlarms++; sirenOn = true; alarmActive = true; fbPending = true; alarmSeq++; alarmNotifyPending = true; alarmByRemote = true; }
 }
 void rfTask(void*) {
