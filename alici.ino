@@ -1,4 +1,6 @@
-// ALICI (tek ESP32)  |  Sürüm 4.2
+// ALICI (tek ESP32)  |  Sürüm 4.3
+// YENİ (v4.3): Panel komutları hızlandı (7-8 sn -> ~1 sn). Firebase bağlantısı her istekte yeniden kurulmuyor,
+//            açık tutuluyor (her yeni güvenli bağlantı ESP32'de 1-2 sn sürüyordu).
 // YENİ (v4.2): Kumanda daha hızlı: alıcı toleransı artırıldı (zayıf/bozuk sinyal de çözülür), kumanda komutu gelince
 //            ana döngü beklemeyi bırakıp Firebase'e hemen yazar.
 // YENİ (v4.1): 433 MHz uzaktan kumanda (RX470C alıcı modülü). VCC -> 3V3, GND -> GND, DATA -> D33, ANT -> 17 cm tel.
@@ -40,7 +42,7 @@
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "4.2";                 // yazılım sürümü (panelde görünür)
+const char* FW = "4.3";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -553,27 +555,32 @@ void ensureAuth() {
   if (WiFi.status() == WL_CONNECTED && (idToken == "" || millis() - tokenTime > 3000000UL)) signIn();
 }
 
-String dbGet(const String& path) {
-  WiFiClientSecure c; c.setInsecure();
-  HTTPClient h;
-  h.begin(c, String(DB_URL) + path + ".json?auth=" + idToken);
-  int code = h.GET();
-  String r = (code == 200) ? h.getString() : "";
+// Firebase bağlantısı açık tutulur (sadece ana döngüden kullanılır)
+WiFiClientSecure dbc;
+HTTPClient dbh;
+bool dbcInit = false;
+int dbReq(const char* method, const String& path, const String& json, String* out) {
+  if (!dbcInit) { dbc.setInsecure(); dbcInit = true; }
+  dbh.setReuse(true);
+  dbh.setTimeout(6000);
+  if (!dbh.begin(dbc, String(DB_URL) + path + ".json?auth=" + idToken)) { dbc.stop(); return -1; }
+  if (json.length()) dbh.addHeader("Content-Type", "application/json");
+  int code = dbh.sendRequest(method, json);
+  if (code == 200) { if (out) *out = dbh.getString(); else dbh.getString(); }
   if (code == 401) idToken = "";
-  h.end();
+  dbh.end();
+  if (code < 0) dbc.stop();                    // bağlantı koptu: sonraki istekte yeniden kurulur
+  return code;
+}
+String dbGet(const String& path) {
+  String r = "";
+  if (dbReq("GET", path, "", &r) != 200) return "";
   return r;
 }
-
 bool dbSend(const char* method, const String& path, const String& json) {
-  WiFiClientSecure c; c.setInsecure();
-  HTTPClient h;
-  h.begin(c, String(DB_URL) + path + ".json?auth=" + idToken);
-  h.addHeader("Content-Type", "application/json");
-  int code = h.sendRequest(method, json);
-  h.end();
-  if (code == 401) idToken = "";
-  return code == 200;
+  return dbReq(method, path, json, nullptr) == 200;
 }
+
 bool dbPatch(const String& path, const String& json) { return dbSend("PATCH", path, json); }
 bool dbPost(const String& path, const String& json) { return dbSend("POST", path, json); }
 

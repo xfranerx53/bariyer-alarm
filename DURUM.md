@@ -124,6 +124,7 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - Olay kaydı ve Telegram: by = "kumanda".
 - Basılı tutunca komut 1 sn içinde tekrar uygulanmaz.
 - **v4.2:** kumanda gecikmesi için alıcı toleransı 80, rf görevi 2 ms, ana döngü kumanda komutunda beklemeden Firebase'e yazar. Donanım önerisi: anten 17,3 cm düz ve dik, ESP32/röle/kablolardan uzak; RX470C VCC-GND arasına 100 nF kondansatör.
+- **v4.3:** panel komutlarının alıcıya 7-8 sn geç ulaşması giderildi: Firebase bağlantısı açık tutuluyor (HTTPClient setReuse, tek WiFiClientSecure). Beklenen gecikme ~1 sn. Okuma sıklığı 1 sn (Firebase ücretsiz kota için daha sık yapılmadı).
 - **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
 ## 6d. Güvenlik temizliği adımları (kullanıcı yapacak)
