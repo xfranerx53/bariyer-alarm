@@ -1,4 +1,6 @@
-// ALICI (tek ESP32)  |  Sürüm 4.1
+// ALICI (tek ESP32)  |  Sürüm 4.2
+// YENİ (v4.2): Kumanda daha hızlı: alıcı toleransı artırıldı (zayıf/bozuk sinyal de çözülür), kumanda komutu gelince
+//            ana döngü beklemeyi bırakıp Firebase'e hemen yazar.
 // YENİ (v4.1): 433 MHz uzaktan kumanda (RX470C alıcı modülü). VCC -> 3V3, GND -> GND, DATA -> D33, ANT -> 17 cm tel.
 //            Tuşlar panelden "Öğret" ile tanıtılır (kartın hafızasında saklanır, internet olmasa da çalışır).
 //            A = Güvenlik açık, B = Güvenlik kapalı, C = Alarmı sustur, D = Alarmı başlat (panik).
@@ -38,7 +40,7 @@
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "4.1";                 // yazılım sürümü (panelde görünür)
+const char* FW = "4.2";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -316,6 +318,7 @@ void rfHandle(unsigned long v) {
 void rfTask(void*) {
   rfLoad();
   rf.enableReceive(digitalPinToInterrupt(RF_PIN));
+  rf.setReceiveTolerance(80);          // varsayılan 60; uzak/zayıf sinyalde kodu daha kolay çözer
   unsigned long lastV = 0, lastT = 0;
   for (;;) {
     if (rf.available()) {
@@ -327,7 +330,7 @@ void rfTask(void*) {
         lastV = v; lastT = now;
       }
     }
-    vTaskDelay(10 / portTICK_PERIOD_MS);
+    vTaskDelay(2 / portTICK_PERIOD_MS);
   }
 }
 
@@ -786,5 +789,9 @@ void loop() {
     if (ph.begin(pc, pingUrl)) { ph.GET(); ph.end(); }
   }
 
-  delay(1000);
+  // 1 sn bekle; ama kumanda/alarm/susturma gelirse beklemeyi hemen bırak
+  for (int i = 0; i < 50; i++) {
+    if (rfArmCmd >= 0 || fbPending || mutePending || rfLearnDone || vSeen) break;
+    delay(20);
+  }
 }

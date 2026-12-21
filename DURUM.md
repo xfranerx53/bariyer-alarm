@@ -123,6 +123,7 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - Tanıtma: Panel > Ayarlar > **Uzaktan kumanda** > tuşun yanındaki "Öğret" → 30 sn içinde kumandada o tuşa bas. Kodlar kartın kalıcı hafızasında (NVS "rf") saklanır; kumanda internet olmasa da çalışır. Firebase: `alarm/rfLearn` (1-4 = öğrenme bekliyor), `status/alici/rf` ("1011" gibi, hangi tuşlar tanıtıldı).
 - Olay kaydı ve Telegram: by = "kumanda".
 - Basılı tutunca komut 1 sn içinde tekrar uygulanmaz.
+- **v4.2:** kumanda gecikmesi için alıcı toleransı 80, rf görevi 2 ms, ana döngü kumanda komutunda beklemeden Firebase'e yazar. Donanım önerisi: anten 17,3 cm düz ve dik, ESP32/röle/kablolardan uzak; RX470C VCC-GND arasına 100 nF kondansatör.
 - **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
 ## 6d. Güvenlik temizliği adımları (kullanıcı yapacak)
