@@ -112,6 +112,11 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
 .userbar{display:flex;gap:8px;align-items:center}
 .userbar span{font-size:.82rem;color:var(--mute);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .userbar button{width:auto;padding:7px 12px;margin:0;font-size:.85rem}
+.set .inner{padding:0 8px 8px}
+.set .set{border:1px solid var(--line);border-radius:14px;margin-top:10px;overflow:hidden}
+.set .set>summary{padding:14px}
+.set .set>.body{padding:0 14px 14px}
+#logCard .body{padding-top:4px}
 </style>
 </head>
 <body>
@@ -133,7 +138,7 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
 
 <!-- PANEL -->
 <div id="panel" class="hidden">
-  <div id="banner" class="hidden">Bağlantı yok. Veriler güncellenmiyor olabilir.</div>
+  <div id="banner" class="hidden">İnternet bağlantısı yok. Bilgiler güncel olmayabilir.</div>
 
   <div id="hero" class="card hero off">
     <div class="dot" id="dot">…</div>
@@ -144,7 +149,7 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   </div>
 
   <div class="card">
-    <button id="mute" class="danger big" style="margin-top:0">Sireni sustur</button>
+    <button id="mute" class="danger big" style="margin-top:0">🔇 Alarmı sustur</button>
     <div class="small" id="autoInfo" style="margin:6px 2px 0"></div>
     <div class="two" style="margin-top:10px">
       <button id="armOn" class="big off-state" style="margin:0">🛡️ Güvenlik açık</button>
@@ -153,137 +158,127 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   </div>
 
   <div class="card">
-    <h2>Cihazlar</h2>
-    <div class="row"><div><b>Alıcı</b><div class="small" id="aliciInfo">—</div></div><span class="chip na" id="aliciChip">—</span></div>
-    <div class="row"><div><b>Bariyer ışını</b><div class="small" id="beamInfo">Kablolu bağlantıdan gelen son bilgi</div></div><span class="chip na" id="beamChip">—</span></div>
+    <div class="row" style="border-top:0;padding-top:0"><div><b>Alarm kutusu</b><div class="small" id="aliciInfo">—</div></div><span class="chip na" id="aliciChip">—</span></div>
+    <div class="row"><div><b>Bariyer</b><div class="small" id="beamInfo">—</div></div><span class="chip na" id="beamChip">—</span></div>
   </div>
 
-  <h2 style="margin:20px 4px 10px">Ayarlar</h2>
-
-  <details class="card set">
-    <summary>🔇 Alarmı susturma <span class="sum" id="sumMute"></span></summary>
+  <details class="card set" id="logCard">
+    <summary>📋 Son olaylar <span class="sum" id="sumLog"></span></summary>
     <div class="body">
-      <label class="check"><input type="checkbox" id="autoMuteOn"> Otomatik susturma açık</label>
-      <div class="field">
-        <label for="autoMuteSec">Kaç saniye sonra kendiliğinden susturulsun?</label>
-        <input id="autoMuteSec" type="number" inputmode="numeric" min="0" step="1" placeholder="Boş = siren ve ışık sürelerine göre">
-        <div class="small">Alarmdan bu kadar saniye sonra, sen butona basmasan bile alarm susturulur: siren ve ışık durur, alarm durumu temizlenir. İstediğin süreyi yaz (örnek 30). Boş bırakırsan siren ve ışık sürelerinden uzun olanı beklenir; biri süresizse otomatik susturma olmaz.</div>
-      </div>
-      <label class="check"><input type="checkbox" id="muteSound"> Susturulunca bu cihazda ses çalsın</label>
-      <div class="small">Kısa bir "bip-bip" duyulur. Sadece bu telefon/tarayıcı için geçerlidir, sayfa açık olmalıdır.</div>
+      <ul id="log"><li class="small">Henüz kayıt yok</li></ul>
     </div>
   </details>
 
-  <details class="card set">
+  <details class="card set" id="settingsCard">
+    <summary>⚙️ Ayarlar</summary>
+    <div class="body inner">
+
+  <details class="set">
+    <summary>🔇 Susturma <span class="sum" id="sumMute"></span></summary>
+    <div class="body">
+      <label class="check"><input type="checkbox" id="autoMuteOn"> Kendiliğinden sussun</label>
+      <div class="field">
+        <label for="autoMuteSec">Kaç saniye sonra?</label>
+        <input id="autoMuteSec" type="number" inputmode="numeric" min="0" step="1" placeholder="Boş = siren süresi kadar">
+      </div>
+      <label class="check"><input type="checkbox" id="muteSound"> Susunca bu telefonda "bip" çalsın</label>
+    </div>
+  </details>
+
+  <details class="set">
     <summary>🔔 Siren <span class="sum" id="sumSiren"></span></summary>
     <div class="body">
-      <button id="test" class="alt">Siren testi</button>
-      <div class="small" style="margin-top:6px">Sireni aşağıdaki ayarlarla en fazla 10 saniye çalıştırır (süre boşsa 3 saniye).</div>
+      <button id="test" class="alt">Sireni dene</button>
       <div class="field">
-        <label>Çalışma şekli</label>
-        <div class="two"><button id="sSteady" class="alt">Sürekli</button><button id="sBlink" class="alt">Aralıklı</button></div>
+        <label>Çalma şekli</label>
+        <div class="two"><button id="sSteady" class="alt">Sürekli</button><button id="sBlink" class="alt">Kesik kesik</button></div>
       </div>
       <div class="field">
-        <label for="sirenMs">Aralık süresi (saniye, en az 0,1)</label>
+        <label for="sirenMs">Kesik kesik aralığı (saniye)</label>
         <input id="sirenMs" type="number" inputmode="decimal" min="0.1" max="60" step="0.1" value="1">
-        <div class="small">Sadece aralıklı modda: yazdığın süre kadar çalar, aynı süre kadar susar.</div>
       </div>
       <div class="field">
-        <label for="sirenSec">Siren en fazla ne kadar çalsın? (saniye)</label>
+        <label for="sirenSec">En fazla kaç saniye çalsın?</label>
         <input id="sirenSec" type="number" inputmode="numeric" min="0" step="1" placeholder="Boş = ben susturana kadar">
-        <div class="small">Boş veya 0 = sen susturana kadar çalar.</div>
       </div>
-      <label class="check"><input type="checkbox" id="sirenRepeat"> Bariyer tekrar kesilirse siren yeniden çalsın</label>
-      <div class="small">Kapalıysa siren, alarm susturulana kadar bir kez çalar.</div>
+      <label class="check"><input type="checkbox" id="sirenRepeat"> Bariyer tekrar kesilirse yeniden çalsın</label>
     </div>
   </details>
 
-  <details class="card set">
+  <details class="set">
     <summary>💡 Işık <span class="sum" id="sumLight"></span></summary>
     <div class="body">
       <button id="lightBtn" class="alt">Işığı aç</button>
       <div class="field">
-        <label>Çalışma şekli</label>
-        <div class="two"><button id="mSteady" class="alt">Sürekli</button><button id="mBlink" class="alt">Aralıklı</button></div>
+        <label>Yanma şekli</label>
+        <div class="two"><button id="mSteady" class="alt">Sürekli</button><button id="mBlink" class="alt">Yanıp sönsün</button></div>
       </div>
       <div class="field">
-        <label for="lightMs">Aralık süresi (saniye, en az 0,1)</label>
+        <label for="lightMs">Yanıp sönme aralığı (saniye)</label>
         <input id="lightMs" type="number" inputmode="decimal" min="0.1" max="60" step="0.1" value="1">
-        <div class="small">Sadece aralıklı modda. Çok kısa süreler rölenin ömrünü kısaltır.</div>
       </div>
-      <label class="check"><input type="checkbox" id="lightAlarm"> Alarm olunca ışık kendiliğinden yansın</label>
+      <label class="check"><input type="checkbox" id="lightAlarm"> Alarmda ışık yansın</label>
       <div class="field">
-        <label for="lightSec">Alarmda ışık en fazla ne kadar yansın? (saniye)</label>
-        <input id="lightSec" type="number" inputmode="numeric" min="0" step="1" placeholder="Boş = alarm sürdüğü sürece">
-        <div class="small">Elle açtığın ışık bu süreden etkilenmez.</div>
+        <label for="lightSec">Alarmda en fazla kaç saniye yansın?</label>
+        <input id="lightSec" type="number" inputmode="numeric" min="0" step="1" placeholder="Boş = alarm bitene kadar">
       </div>
     </div>
   </details>
 
-  <details class="card set">
+  <details class="set">
     <summary>🕒 Zamanlama <span class="sum" id="sumSched"></span></summary>
     <div class="body">
-      <label class="check"><input type="checkbox" id="schedOn"> Sadece belirlediğim gün ve saatlerde koru</label>
-      <div class="small">Kapalıysa sistem, etkin olduğu sürece her an korur. Saatler Türkiye saatidir. Birden fazla program ekleyebilirsin (örnek: hafta içi gece ayrı, hafta sonu ayrı). Programlardan <b>herhangi biri</b> içindeysen koruma devrededir.</div>
+      <label class="check"><input type="checkbox" id="schedOn"> Sadece seçtiğim saatlerde koru</label>
       <div id="schedList"></div>
-      <button type="button" class="alt" id="schedAdd">+ Program ekle</button>
-      <div class="small" style="margin-top:10px">Başlangıç ve bitiş aynıysa seçili günlerde 24 saat korur. Başlangıç bitişten büyükse gece yarısını geçer (örnek 22:00 – 06:00; gün, aralığın başladığı güne göre seçilir).</div>
-      <div class="small" id="schedInfo" style="margin-top:12px"></div>
+      <button type="button" class="alt" id="schedAdd">+ Saat aralığı ekle</button>
+      <div class="small" style="margin-top:8px">Örnek: 22:00 – 06:00 gece boyunca korur. Başlangıç ile bitiş aynıysa gün boyu korur.</div>
+      <div class="small" id="schedInfo" style="margin-top:8px"></div>
     </div>
   </details>
 
-  <details class="card set">
-    <summary>🎛️ Uzaktan kumanda <span class="sum" id="sumRf"></span></summary>
+  <details class="set">
+    <summary>🎛️ Kumanda <span class="sum" id="sumRf"></span></summary>
     <div class="body">
-      <div class="small" style="margin-top:12px">Bir tuşu tanıtmak için yanındaki "Öğret"e bas, sonra 30 saniye içinde kumandada o tuşa bas. Kumanda internet olmasa da çalışır.</div>
+      <div class="small" style="margin-top:12px">"Öğret"e bas, sonra kumandada o tuşa bas.</div>
       <div id="rfList"></div>
     </div>
   </details>
-  <details class="card set">
-    <summary>📱 Bildirim ve izleme <span class="sum" id="sumNotif"></span></summary>
-    <div class="body">
-      <button class="alt" id="notif">Tarayıcı bildirimlerini aç</button>
-      <div class="small" style="margin-top:6px">Sadece bu sayfa açıkken gelir.</div>
 
+  <details class="set">
+    <summary>📱 Bildirimler <span class="sum" id="sumNotif"></span></summary>
+    <div class="body">
       <div class="field">
-        <label>Telegram bildirimi (sayfa kapalıyken de gelir)</label>
+        <label>Telegram</label>
         <input id="tgToken" type="password" placeholder="Bot anahtarı (token)" autocomplete="off">
         <input id="tgChat" type="text" inputmode="numeric" placeholder="Sohbet numarası (chat id)" autocomplete="off">
-        <div class="two"><button id="tgSave">Kaydet</button><button id="tgTest" class="alt">Test mesajı</button></div>
+        <div class="two"><button id="tgSave">Kaydet</button><button id="tgTest" class="alt">Dene</button></div>
         <div class="small" id="tgInfo" style="margin-top:6px"></div>
         <button class="link hidden" id="tgDel">Telegram bilgisini sil</button>
-        <div class="small">Alarm, ışın uzun süre kesik, kart açıldı ve alarm susturuldu olaylarında mesaj gelir. Bilgi bir kez kaydedilir, güvenlik için ekranda gösterilmez.</div>
       </div>
-
       <div class="field">
-        <label for="beamWarn">Işın kaç dakika kesik kalırsa uyarılsın?</label>
-        <input id="beamWarn" type="number" inputmode="numeric" min="0" step="1" placeholder="10">
-        <div class="small">0 yazarsan bu uyarı kapanır. Boş bırakırsan 10 dakika olur. Bariyer kablosu alıcıya bağlı değilken veya kablo koptuğunda da ışın "kesik" görünür.</div>
+        <label for="beamWarn">Bariyer kaç dakika kesik kalırsa haber ver?</label>
+        <input id="beamWarn" type="number" inputmode="numeric" min="0" step="1" placeholder="10 (0 = haber verme)">
       </div>
-
+      <button class="alt" id="notif">Bu telefonda bildirim aç</button>
       <div class="field">
-        <label for="pingUrl">Alıcı izleme adresi (nabız)</label>
+        <label for="pingUrl">İzleme adresi (isteğe bağlı)</label>
         <input id="pingUrl" type="url" placeholder="https://hc-ping.com/..." autocomplete="off">
         <button id="pingSave" class="alt">Kaydet</button>
         <div class="small" id="pingInfo" style="margin-top:6px"></div>
-        <div class="small">Alıcı dakikada bir bu adrese haber verir. Haber kesilirse (alıcı elektriksiz veya internetsiz kalırsa) izleme servisi sana e-posta veya Telegram ile bildirir. Adres boş bırakılıp kaydedilirse silinir.</div>
       </div>
     </div>
   </details>
 
-  <details class="card set" id="installCard">
+  <details class="set" id="installCard">
     <summary>📲 Telefona kur <span class="sum" id="sumInstall"></span></summary>
     <div class="body">
-      <div class="small" style="margin-top:14px">Paneli ana ekrana simge olarak ekle; tarayıcı çubuğu olmadan, uygulama gibi tam ekran açılır.</div>
       <button id="installBtn" class="hidden">Ana ekrana ekle</button>
       <div class="small" id="installInfo" style="margin-top:10px"></div>
     </div>
   </details>
 
-  <div class="card" style="margin-top:12px">
-    <h2>Son olaylar</h2>
-    <ul id="log"><li class="small">Henüz kayıt yok</li></ul>
-  </div>
+    </div>
+  </details>
 </div>
 </main>
 <div id="toast"></div>
@@ -670,16 +665,16 @@ function renderDevices(){
   const a = status.alici;
   if(a && a.lastSeen){
     const on = now()-a.lastSeen < ONLINE;
-    setChip("aliciChip", on?"ok":"bad", on?"Çevrimiçi":"Çevrimdışı"); trackDev("alici","Alıcı",on);
-    $("aliciInfo").textContent = ago(a.lastSeen) + (a.rssi ? " · Wi-Fi sinyal "+a.rssi+" dBm" : "") + (a.fw ? " · yazılım v"+a.fw : " · eski yazılım");
+    setChip("aliciChip", on?"ok":"bad", on?"Çalışıyor":"Bağlantı yok"); trackDev("alici","Alarm kutusu",on);
+    $("aliciInfo").textContent = (on ? "Son haber " : "Son görülme ") + ago(a.lastSeen) + (a.fw ? " · v"+a.fw : "");
   }else{ setChip("aliciChip","na","Bilgi yok"); $("aliciInfo").textContent="Henüz bilgi gelmedi"; }
 
   const aOn = a && a.lastSeen && now()-a.lastSeen < ONLINE;
   if(aOn && a.contact !== undefined){
-    if(a.contact) setChip("beamChip","bad","Kesik / bağlı değil"); else setChip("beamChip","ok","Normal");
-    $("beamInfo").textContent = a.contact ? "Kontak açık: ışın kesik veya kablo kopuk / bağlı değil" : "Kontak kapalı: ışın sağlam";
-  }else if(aOn){ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Alıcıya v4.0 (kablolu) yazılımı yüklenmeli"; }
-  else{ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Alıcı çevrimdışı"; }
+    if(a.contact) setChip("beamChip","bad","Kesik"); else setChip("beamChip","ok","Normal");
+    $("beamInfo").textContent = a.contact ? "Işın kesik veya kablo bağlı değil" : "Işın sağlam";
+  }else if(aOn){ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Kutuya yeni yazılım yüklenmeli"; }
+  else{ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Alarm kutusuna ulaşılamıyor"; }
 }
 
 const LABEL = {
@@ -688,10 +683,11 @@ const LABEL = {
   boot:["🔌","Alıcı açıldı"], verici_offline:["⚠️","Verici görünmüyor",true], verici_online:["✅","Verici yeniden bağlandı"],
   beam_stuck:["⚠️","Işın uzun süredir kesik",true], light_on:["💡","Işık açıldı"], light_off:["🌑","Işık kapatıldı"]
 };
-const WHO = { verici:"Bariyer", bariyer:"Bariyer", kumanda:"Kumanda", alici:"Alıcı", "alici-buton":"Alıcı düğmesi" };
+const WHO = { verici:"Bariyer", bariyer:"Bariyer", kumanda:"Kumanda", alici:"Alarm kutusu", "alici-buton":"Kutu düğmesi" };
 function renderLog(){
   const ul=$("log");
-  if(!logs.length){ ul.innerHTML='<li class="small">Henüz kayıt yok</li>'; return; }
+  if(!logs.length){ ul.innerHTML='<li class="small">Henüz kayıt yok</li>'; $("sumLog").textContent=""; return; }
+  { const L0 = LABEL[logs[0].type] || ["•", logs[0].type||"Olay"]; $("sumLog").textContent = L0[1]+" · "+ago(logs[0].t); }
   ul.innerHTML = logs.map(l=>{
     const L = LABEL[l.type] || ["•", l.type||"Olay"];
     const by = WHO[l.by] || (l.by||"").split("@")[0];

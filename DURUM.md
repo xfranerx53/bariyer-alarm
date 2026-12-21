@@ -127,6 +127,11 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - **v4.3:** panel komutlarının alıcıya 7-8 sn geç ulaşması giderildi: Firebase bağlantısı açık tutuluyor (HTTPClient setReuse, tek WiFiClientSecure). Beklenen gecikme ~1 sn. Okuma sıklığı 1 sn (Firebase ücretsiz kota için daha sık yapılmadı).
 - **v4.4:** kumanda tekrarları süzülüyor (A/B aynı duruma tekrar basınca kayıt ve Telegram yok, D alarm sürerken yok sayılır, B yazılmamış alarmı iptal eder). 21 Aralık: kumanda cihazda denendi, 4 tuş da tanınıyor ✅
 
+## 6h. Sade panel (21 Aralık 2026)
+- Ana ekran: durum, "Alarmı sustur", Güvenlik açık/kapalı, "Alarm kutusu" ve "Bariyer" satırları.
+- "Son olaylar" açılır-kapanır bölüm (başlıkta son olay yazar). Tüm ayarlar tek "⚙️ Ayarlar" bölümünün içinde, alt bölümler: Susturma, Siren, Işık, Zamanlama, Kumanda, Bildirimler, Telefona kur.
+- Uzun açıklamalar kısaltıldı, terimler sadeleşti (Alıcı → Alarm kutusu, Aralıklı → Kesik kesik / Yanıp sönsün). Element id'leri değişmedi.
+
 ## 6d. Güvenlik temizliği adımları (kullanıcı yapacak)
 1. Firebase > Authentication > Settings > User actions: **"Enable create (sign-up)" kapat** (en önemlisi).
 2. ESP hesabının şifresini değiştir: Firebase > Authentication > Users > `esp@bariyer.com` > Delete, sonra **Add user** ile aynı e-posta ve yeni uzun şifre. Sonra bilgisayardaki `secrets.h` içindeki `ESP_PASS`'ı güncelle ve `alici.ino`'yu COM3'e tekrar yükle.
