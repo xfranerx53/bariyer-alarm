@@ -1,7 +1,7 @@
 // Bariyer Alarm - servis çalışanı (PWA)
 // Amaç: uygulama kabuğu (index.html, simgeler) ve Firebase betikleri hafızada tutulur;
 // internet yokken uygulama boş ekran yerine açılır. Canlı veri (alarm durumu) asla hafızadan verilmez.
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL = "bariyer-shell-" + VERSION;
 const LIBS  = "bariyer-libs-" + VERSION;
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
@@ -61,4 +61,13 @@ self.addEventListener("fetch", e => {
       return hit || net;
     })
   );
+});
+
+// Bildirime dokununca paneli aç (açıksa öne getir)
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    for (const c of list) if ("focus" in c) return c.focus();
+    return clients.openWindow("./");
+  }));
 });

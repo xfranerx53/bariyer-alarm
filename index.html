@@ -296,6 +296,7 @@ const auth = getAuth(app);
 const db = getDatabase(app);
 const $ = id => document.getElementById(id);
 
+let logKeys = null;
 let alarm = {}, status = {}, logs = [], offset = 0, connected = true, prevSiren = null, prevActive = null, subs = [], tgSaved = false, pingSaved = false, devOn = {alici:null, verici:null};
 
 /* ---------- yardımcılar ---------- */
@@ -330,10 +331,26 @@ $("armOff").onclick = () => alarm.armed!==true ? toast("Güvenlik zaten kapalı"
 $("test").onclick = async () => {
   if(await act("test",{test:true})) toast("Test komutu gönderildi");
 };
+// Telefonda (Android Chrome) "new Notification" çalışmaz; bildirim servis çalışanı üzerinden gösterilir.
+async function showNote(title, body, tag){
+  if(!("Notification" in window) || Notification.permission!=="granted") return false;
+  const opt = { body, tag, icon:"./icon-192.png", badge:"./icon-192.png", vibrate:[300,150,300], renotify:true };
+  try{
+    if("serviceWorker" in navigator){
+      const reg = await navigator.serviceWorker.getRegistration() || await navigator.serviceWorker.ready;
+      if(reg){ await reg.showNotification(title, opt); return true; }
+    }
+  }catch(_){}
+  try{ new Notification(title, opt); return true; }catch(_){ return false; }
+}
 $("notif").onclick = async () => {
   if(!("Notification" in window)) return toast("Bu tarayıcı bildirimi desteklemiyor");
-  const p = await Notification.requestPermission();
-  toast(p==="granted" ? "Bildirimler açık" : "Bildirim izni verilmedi");
+  let p = Notification.permission;
+  if(p==="denied") return toast("Bildirim engellenmiş: tarayıcı ayarlarından bu siteye izin ver");
+  if(p!=="granted") p = await Notification.requestPermission();
+  if(p!=="granted") return toast("Bildirim izni verilmedi");
+  const ok = await showNote("🔔 Bariyer Alarm", "Bildirimler açık. Bu bir deneme mesajıdır.", "test");
+  toast(ok ? "Deneme bildirimi gönderildi" : "Bildirim gösterilemedi");
 };
 
 /* ---------- siren ve ışık ayarları ---------- */
@@ -405,7 +422,7 @@ function trackDev(k, name, on){            // cihaz çevrimdışı/çevrimiçi o
   if(devOn[k] !== null && devOn[k] !== on){
     toast(on ? name+" yeniden çevrimiçi" : "⚠️ "+name+" çevrimdışı");
     if(!on && "Notification" in window && Notification.permission==="granted"){
-      try{ new Notification("⚠️ Bariyer Alarm", { body: name+" çevrimdışı oldu. Elektrik veya bağlantı kesilmiş olabilir.", tag:"dev-"+k }); }catch(_){}
+      showNote("⚠️ Bariyer Alarm", name+" çevrimdışı oldu. Elektrik veya bağlantı kesilmiş olabilir.", "dev-"+k);
     }
   }
   devOn[k] = on;
@@ -614,7 +631,7 @@ function alarmNotify(){
     o.start(); setTimeout(()=>{o.stop();ctx.close();},700);
   }catch(_){}
   if("Notification" in window && Notification.permission==="granted"){
-    try{ new Notification("🚨 Bariyer alarmı", { body:"Işın kesildi, siren çalıyor.", tag:"bariyer" }); }catch(_){}
+    showNote("🚨 Bariyer alarmı", "Işın kesildi, siren çalıyor.", "bariyer");
   }
 }
 
@@ -700,10 +717,14 @@ function listen(){
   }));
   subs.push(onValue(ref(db,"status"), s => { status = s.val() || {}; renderDevices(); renderSettings(); }));
   subs.push(onValue(query(ref(db,"log"), limitToLast(30)), s => {
-    const arr=[]; s.forEach(c=>{ arr.push(c.val()); }); logs = arr.reverse(); renderLog();
+    const arr=[], keys=[]; s.forEach(c=>{ arr.push(c.val()); keys.push(c.key); });
+    // "sadece bildirim" saatinde ışın kesilince sayfa açıksa telefona bildirim
+    if(logKeys) keys.forEach((k,i)=>{ if(!logKeys.has(k) && arr[i] && arr[i].type==="notice") showNote("🔔 Bariyer: ışın kesildi", "Sadece bildirim saatleri: siren çalmadı.", "notice"); });
+    logKeys = new Set(keys);
+    logs = arr.reverse(); renderLog();
   }));
 }
-function unlisten(){ subs.forEach(u=>u()); subs=[]; prevSiren=null; prevActive=null; devOn={alici:null,verici:null}; tgSaved=pingSaved=false; }
+function unlisten(){ subs.forEach(u=>u()); subs=[]; prevSiren=null; prevActive=null; devOn={alici:null,verici:null}; tgSaved=pingSaved=false; logKeys=null; }
 
 /* ---------- uygulama olarak kurma (PWA) ---------- */
 let deferredInstall = window.__bip || null;
