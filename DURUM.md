@@ -139,6 +139,14 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
   - Firebase biçimi: `schedules = "başlangıç,bitiş,günler,tür;..."` (tür 0 = alarm, 1 = sadece bildirim; tür yoksa 0).
 - **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
+## 6j. Telefon bildirimi (alıcı v5.1, 23 Aralık 2026) — Telegram KALDIRILDI
+- Kullanıcı Telegram istemedi; fabrika programındaki gibi gerçek telefon bildirimi (panel kapalıyken de gelir).
+- Sunucu: Cloudflare Worker **bariyer-bildirim** (`cloudflare/bariyer-bildirim.js`, adres https://bariyer-bildirim.xfranerxx.workers.dev). Standart Web Push (VAPID + RFC 8291), KV "bariyer-bildirim" (abone listesi + VAPID anahtarı). Uçlar: / , /vapid, /abone, /sil, /gonder, /sina. Her istek Firebase giriş jetonuyla (proje bariyer-alarm) doğrulanır.
+- Yayın: fabrika-sevkiyat deposundaki "Bariyer bildirim sunucusu" iş akışı (`.github/bariyer-bildirim.mjs`, aynı Cloudflare hesabı ve gizli anahtarlar). Kod bu depodan (raw) çekilir. Fabrika programına dokunmaz.
+- Alıcı: `notify()` kuyruğu artık sunucuya `POST /gonder` (Authorization: Bearer idToken). Alarm mesajları tag "alarm" (telefonda kalıcı, güçlü titreşim).
+- Panel: Ayarlar > Bildirimler > "Bu telefonda aç" (izin + abonelik + /abone), "Dene" (/sina), "Bu telefonda kapat". sw.js `push` olayı bildirimi gösterir. Telegram alanları ve `secret/telegram` kullanımı kaldırıldı. İzleme (nabız) adresi duruyor.
+- iPhone: bildirim için panel önce ana ekrana eklenmeli (iOS 16.4+).
+
 ## 6h. Sade panel (21 Aralık 2026)
 - Ana ekran: durum, "Alarmı sustur", Güvenlik açık/kapalı, "Alarm kutusu" ve "Bariyer" satırları.
 - "Son olaylar" açılır-kapanır bölüm (başlıkta son olay yazar). Tüm ayarlar tek "⚙️ Ayarlar" bölümünün içinde, alt bölümler: Susturma, Siren, Işık, Zamanlama, Kumanda, Bildirimler, Telefona kur.

@@ -1,9 +1,12 @@
-// ALICI (tek ESP32)  |  Sürüm 5.0
+// ALICI (tek ESP32)  |  Sürüm 5.1
+// YENİ (v5.1): Telegram kaldırıldı. Bildirimler TELEFON BİLDİRİMİ olarak gider: kart mesajı Cloudflare'deki
+//            bildirim sunucusuna (PUSH_URL) yollar, sunucu panelde "bildirim aç" demiş tüm telefonlara iletir
+//            (panel/uygulama kapalıyken de gelir).
 // YENİ (v5.0): Kumanda kaldırıldı, yerine AÇ/KAPA ANAHTARI (kalıcı konumlu, "tık tık") geldi:
 //            Anahtarın bir ucu D33, diğer ucu GND. Anahtar AÇIK (kontak kapalı) = güvenlik açık.
 //            Anahtar KAPALI konuma alınınca: güvenlik kapanır, çalan alarm susar. Tekrar AÇIK: güvenlik yeniden açılır.
 //            Anahtar sadece konum değiştiğinde komut verir; panelden yapılan değişiklikleri ezmez.
-//            Zamanlama programlarına tür eklendi: "Alarm çalsın" veya "Sadece bildirim" (siren çalmaz, Telegram gelir).
+//            Zamanlama programlarına tür eklendi: "Alarm çalsın" veya "Sadece bildirim" (siren çalmaz, telefona bildirim gelir).
 //            Firebase: schedules = "başlangıç,bitiş,günler,tür;..." (tür 0 = alarm, 1 = sadece bildirim; yoksa 0).
 // YENİ (v4.0): Verici ESP32 kaldırıldı. Bariyerin alarm rölesi 60 m kabloyla DOĞRUDAN bu karta bağlanır:
 //            Bariyer COM -> GND, Bariyer NC -> D27 (+ D27 ile 3V3 arasına 4,7 kΩ direnç, D27 ile GND arasına 100 nF kondansatör).
@@ -39,7 +42,7 @@
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "5.0";                 // yazılım sürümü (panelde görünür)
+const char* FW = "5.1";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -82,14 +85,15 @@ volatile int sirenSeconds = 60;      // panelden ayarlanır, 0 = susturana kadar
 volatile bool autoMuteOn = true;      // otomatik susturma açık mı (panelden)
 volatile int autoMuteSeconds = 0;    // otomatik susturma süresi, 0 = siren/ışık sürelerine göre (panelden)
 // Bildirim ve izleme
-String tgToken = "", tgChat = "", pingUrl = "";
+const char* PUSH_URL = "https://bariyer-bildirim.xfranerxx.workers.dev";   // telefon bildirim sunucusu
+String pingUrl = "";
 bool secretsLoaded = false, bootPending = true;
 const int TG_Q = 6;
 String tgQueue[TG_Q];
 int tgCount = 0, tgFails = 0;
 volatile unsigned long lastBeatMs = 0;       // vericiden son kalp atışı
 volatile unsigned long contactSince = 0;     // ışın kesik görünmeye başladığı an (0 = sağlam)
-volatile bool alarmNotifyPending = false;    // alarm geldi, Telegram'a haber verilecek
+volatile bool alarmNotifyPending = false;    // alarm geldi, telefona bildirim gidecek
 volatile uint8_t muteKind = 0;               // 0 = otomatik susturma, 1 = düğme
 volatile int beamWarnMin = 10;               // ışın bu kadar dakika kesik kalırsa uyar, 0 = kapalı
 bool vOffNotified = false, beamNotified = false;
@@ -254,26 +258,39 @@ String jstr(const String& r, const char* key) {       // {"anahtar":"değer"} i�
 
 void tgPop() { for (int i = 1; i < tgCount; i++) tgQueue[i - 1] = tgQueue[i]; if (tgCount > 0) tgCount--; }
 
-void notify(const String& msg) {                      // Telegram kuyruğuna ekle (sadece ana döngüden çağrılır)
-  if (secretsLoaded && (tgToken == "" || tgChat == "")) return;
+void notify(const String& msg) {                      // bildirim kuyruğuna ekle (sadece ana döngüden çağrılır)
   if (tgCount >= TG_Q) tgPop();                       // kuyruk doluysa en eskiyi at
   tgQueue[tgCount++] = msg;
 }
 
-bool tgSendNow(const String& msg) {
-  if (tgToken == "" || tgChat == "" || WiFi.status() != WL_CONNECTED) return false;
+String jsonEsc(const String& x) {
+  String o = "";
+  for (unsigned int i = 0; i < x.length(); i++) {
+    char c = x[i];
+    if (c == '"' || c == '\\') { o += '\\'; o += c; }
+    else if (c == '\n') o += "\\n";
+    else o += c;
+  }
+  return o;
+}
+
+bool pushSendNow(const String& msg) {                  // bildirim sunucusuna yolla (Firebase giriş jetonuyla)
+  if (idToken == "" || WiFi.status() != WL_CONNECTED) return false;
   WiFiClientSecure c; c.setInsecure();
   HTTPClient h; h.setTimeout(8000);
-  h.begin(c, "https://api.telegram.org/bot" + tgToken + "/sendMessage?chat_id=" + urlEnc(tgChat) + "&text=" + urlEnc(msg));
-  int code = h.GET();
+  h.begin(c, String(PUSH_URL) + "/gonder");
+  h.addHeader("Content-Type", "application/json");
+  h.addHeader("Authorization", "Bearer " + idToken);
+  String tag = msg.startsWith("🚨") ? "alarm" : "bariyer";
+  int code = h.POST(String("{\"b\":\"Bariyer Alarm\",\"m\":\"") + jsonEsc(msg) + "\",\"tag\":\"" + tag + "\"}");
   h.end();
-  Serial.printf("Telegram: %d\n", code);
+  Serial.printf("Bildirim: %d\n", code);
   return code == 200;
 }
 
-void tgFlush() {                                      // her turda en fazla bir mesaj gönder
-  if (tgCount == 0 || tgToken == "" || tgChat == "") return;
-  if (tgSendNow(tgQueue[0])) { tgFails = 0; tgPop(); }
+void tgFlush() {                                      // her turda en fazla bir bildirim gönder
+  if (tgCount == 0) return;
+  if (pushSendNow(tgQueue[0])) { tgFails = 0; tgPop(); }
   else if (++tgFails >= 3) { tgFails = 0; tgPop(); }  // 3 denemede gitmediyse bu mesajı bırak
 }
 
@@ -629,7 +646,7 @@ void loop() {
 
   ensureAuth();
 
-  // Alarm geldi: Telegram'a hemen haber ver (Firebase işlemlerinden önce)
+  // Alarm geldi: telefona hemen haber ver (Firebase işlemlerinden önce)
   if (alarmNotifyPending) {
     alarmNotifyPending = false;
     if (lastAlarmTg == 0 || millis() - lastAlarmTg > 20000) {     // art arda mesaj yağmasın
@@ -651,12 +668,12 @@ void loop() {
   tgFlush();
 
   if (idToken != "") {
-    // 0) Bildirim ayarlarını (Telegram, nabız adresi) 60 sn'de bir oku
+    // 0) İzleme (nabız) adresini 60 sn'de bir oku
     if (lastSecretRead == 0 || millis() - lastSecretRead > 60000) {
       String sr = dbGet("/secret");
       if (sr != "") {
-        if (sr == "null") { tgToken = ""; tgChat = ""; pingUrl = ""; }
-        else { tgToken = jstr(sr, "token"); tgChat = jstr(sr, "chatId"); pingUrl = jstr(sr, "url"); }
+        if (sr == "null") pingUrl = "";
+        else pingUrl = jstr(sr, "url");
         secretsLoaded = true;
         lastSecretRead = millis();
         if (bootPending) {
@@ -711,10 +728,6 @@ void loop() {
       autoMuteSeconds = (am >= 0) ? r.substring(am + 18).toInt() : 0;
       int bw = r.indexOf("\"beamWarnMin\":");
       beamWarnMin = (bw >= 0) ? r.substring(bw + 14).toInt() : 10;
-      if (r.indexOf("\"tgTest\":true") >= 0) {
-        notify("✅ Test mesajı: Telegram bildirimi çalışıyor.");
-        dbPatch("/alarm", "{\"tgTest\":false}");
-      }
       schedOn = r.indexOf("\"schedOn\":true") >= 0;
       int z = r.indexOf("\"schedStart\":");
       schedStartMin = (z >= 0) ? r.substring(z + 13).toInt() : 0;

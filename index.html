@@ -241,18 +241,16 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
     <summary>📱 Bildirimler <span class="sum" id="sumNotif"></span></summary>
     <div class="body">
       <div class="field">
-        <label>Telegram</label>
-        <input id="tgToken" type="password" placeholder="Bot anahtarı (token)" autocomplete="off">
-        <input id="tgChat" type="text" inputmode="numeric" placeholder="Sohbet numarası (chat id)" autocomplete="off">
-        <div class="two"><button id="tgSave">Kaydet</button><button id="tgTest" class="alt">Dene</button></div>
-        <div class="small" id="tgInfo" style="margin-top:6px"></div>
-        <button class="link hidden" id="tgDel">Telegram bilgisini sil</button>
+        <label>Telefon bildirimi</label>
+        <div class="small">Bu telefonda bir kez aç: alarm ve uyarılar panel kapalıyken de bildirim olarak gelir. Her telefonda ayrı açılır.</div>
+        <div class="two"><button id="notif">Bu telefonda aç</button><button id="pushTest" class="alt">Dene</button></div>
+        <div class="small" id="pushInfo" style="margin-top:6px"></div>
+        <button class="link hidden" id="pushOff">Bu telefonda kapat</button>
       </div>
       <div class="field">
         <label for="beamWarn">Bariyer kaç dakika kesik kalırsa haber ver?</label>
         <input id="beamWarn" type="number" inputmode="numeric" min="0" step="1" placeholder="10 (0 = haber verme)">
       </div>
-      <button class="alt" id="notif">Bu telefonda bildirim aç</button>
       <div class="field">
         <label for="pingUrl">İzleme adresi (isteğe bağlı)</label>
         <input id="pingUrl" type="url" placeholder="https://hc-ping.com/..." autocomplete="off">
@@ -297,7 +295,7 @@ const db = getDatabase(app);
 const $ = id => document.getElementById(id);
 
 let logKeys = null;
-let alarm = {}, status = {}, logs = [], offset = 0, connected = true, prevSiren = null, prevActive = null, subs = [], tgSaved = false, pingSaved = false, devOn = {alici:null, verici:null};
+let alarm = {}, status = {}, logs = [], offset = 0, connected = true, prevSiren = null, prevActive = null, subs = [], pingSaved = false, devOn = {alici:null, verici:null};
 
 /* ---------- yardımcılar ---------- */
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove("show"),2600); }
@@ -332,6 +330,7 @@ $("test").onclick = async () => {
   if(await act("test",{test:true})) toast("Test komutu gönderildi");
 };
 // Telefonda (Android Chrome) "new Notification" çalışmaz; bildirim servis çalışanı üzerinden gösterilir.
+function pushAcik(){ try{ return localStorage.getItem("pushOk")==="1"; }catch(_){ return false; } }
 async function showNote(title, body, tag){
   if(!("Notification" in window) || Notification.permission!=="granted") return false;
   const opt = { body, tag, icon:"./icon-192.png", badge:"./icon-192.png", vibrate:[300,150,300], renotify:true };
@@ -343,15 +342,63 @@ async function showNote(title, body, tag){
   }catch(_){}
   try{ new Notification(title, opt); return true; }catch(_){ return false; }
 }
+/* ---------- telefon bildirimi (Cloudflare bildirim sunucusu, panel kapalıyken de gelir) ---------- */
+const PUSH_URL = "https://bariyer-bildirim.xfranerxx.workers.dev";
+function b64uToBytes(s){ s=s.replace(/-/g,"+").replace(/_/g,"/"); while(s.length%4) s+="="; const t=atob(s), o=new Uint8Array(t.length); for(let i=0;i<t.length;i++) o[i]=t.charCodeAt(i); return o; }
+function cihazAdi(){ const u=navigator.userAgent; return /Android/i.test(u)?"Android":/iPhone|iPad/i.test(u)?"iPhone":/Windows/i.test(u)?"Windows":"Diğer"; }
+async function pushIstek(yol, govde){
+  const tk = await auth.currentUser.getIdToken();
+  const r = await fetch(PUSH_URL+yol, { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer "+tk }, body: JSON.stringify(govde||{}) });
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.hata || ("sunucu "+r.status));
+  return j;
+}
+async function swReg(){
+  if(!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  return await navigator.serviceWorker.getRegistration() || await navigator.serviceWorker.register("./sw.js");
+}
+async function pushKur(sessiz){
+  const reg = await swReg(); if(!reg) throw new Error("Bu tarayıcı telefon bildirimini desteklemiyor (iPhone'da önce paneli ana ekrana ekle)");
+  await navigator.serviceWorker.ready;
+  const pub = (await fetch(PUSH_URL+"/vapid").then(r=>r.json())).pub;
+  let sub = await reg.pushManager.getSubscription();
+  if(sub && sub.options && sub.options.applicationServerKey){
+    const eski = btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+    if(eski !== pub){ try{ await sub.unsubscribe(); }catch(_){} sub = null; }
+  }
+  if(!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64uToBytes(pub) });
+  const j = await pushIstek("/abone", { sub: sub.toJSON(), cihaz: cihazAdi() });
+  try{ localStorage.setItem("pushOk","1"); }catch(_){}
+  renderPush();
+  return j;
+}
 $("notif").onclick = async () => {
   if(!("Notification" in window)) return toast("Bu tarayıcı bildirimi desteklemiyor");
   let p = Notification.permission;
-  if(p==="denied") return toast("Bildirim engellenmiş: tarayıcı ayarlarından bu siteye izin ver");
+  if(p==="denied") return toast("Bildirim engellenmiş: adres çubuğundaki simgeden bu siteye bildirim izni ver");
   if(p!=="granted") p = await Notification.requestPermission();
   if(p!=="granted") return toast("Bildirim izni verilmedi");
-  const ok = await showNote("🔔 Bariyer Alarm", "Bildirimler açık. Bu bir deneme mesajıdır.", "test");
-  toast(ok ? "Deneme bildirimi gönderildi" : "Bildirim gösterilemedi");
+  try{ const j = await pushKur(); toast("Telefon bildirimi açıldı ✓ (kayıtlı telefon: "+j.kayitli+")"); }
+  catch(e){ toast("Açılamadı: "+e.message); }
 };
+$("pushTest").onclick = async () => {
+  try{ const j = await pushIstek("/sina"); toast("Deneme gönderildi: "+j.gonderilen+"/"+j.kayitli+" telefon"); }
+  catch(e){ toast("Gönderilemedi: "+e.message); }
+};
+$("pushOff").onclick = async () => {
+  try{
+    const reg = await swReg(), sub = reg && await reg.pushManager.getSubscription();
+    if(sub){ await pushIstek("/sil", { endpoint: sub.endpoint }).catch(()=>{}); await sub.unsubscribe(); }
+    try{ localStorage.removeItem("pushOk"); }catch(_){}
+    renderPush(); toast("Bu telefonda bildirim kapatıldı");
+  }catch(e){ toast("Kapatılamadı"); }
+};
+function renderPush(){
+  let ok = false; try{ ok = localStorage.getItem("pushOk")==="1" && "Notification" in window && Notification.permission==="granted"; }catch(_){}
+  $("pushInfo").textContent = ok ? "Bu telefonda açık ✓" : "Bu telefonda kapalı.";
+  $("pushOff").classList.toggle("hidden", !ok);
+  $("sumNotif").textContent = ok ? "Bu telefonda açık" : "Kapalı";
+}
 
 /* ---------- siren ve ışık ayarları ---------- */
 async function setCfg(u){
@@ -385,21 +432,6 @@ $("sirenRepeat").onchange = e => setCfg({sirenRepeat:e.target.checked});
 $("autoMuteOn").onchange = e => setCfg({autoMuteOn:e.target.checked});
 
 /* ---------- bildirim ve izleme ---------- */
-$("tgSave").onclick = async () => {
-  const tk = $("tgToken").value.trim(), ch = $("tgChat").value.trim();
-  if(!tk || !ch) return toast("Bot anahtarı ve sohbet numarası ikisi de gerekli");
-  try{ await update(ref(db,"secret/telegram"),{token:tk, chatId:ch}); $("tgToken").value=""; $("tgChat").value=""; toast("Telegram bilgisi kaydedildi"); }
-  catch(_){ toast("Kaydedilemedi"); }
-};
-$("tgDel").onclick = async () => {
-  if(!confirm("Telegram bilgisi silinsin mi? Bildirimler durur.")) return;
-  try{ await update(ref(db,"secret"),{telegram:null}); toast("Telegram bilgisi silindi"); }catch(_){ toast("Silinemedi"); }
-};
-$("tgTest").onclick = async () => {
-  if(!tgSaved) return toast("Önce Telegram bilgisini kaydet");
-  try{ await update(ref(db,"alarm"),{tgTest:true}); toast("Test isteği gönderildi, birkaç saniye içinde mesaj gelmeli"); }
-  catch(_){ toast("Gönderilemedi"); }
-};
 $("pingSave").onclick = async () => {
   const u = $("pingUrl").value.trim();
   if(u && !/^https:\/\//i.test(u)) return toast("Adres https:// ile başlamalı");
@@ -413,10 +445,8 @@ $("beamWarn").onchange = e => {
   e.target.value = v; setCfg({beamWarnMin:v});
 };
 function renderSecrets(){
-  $("tgInfo").textContent = tgSaved ? "Telegram bilgisi kayıtlı ✓" : "Telegram bilgisi henüz kaydedilmedi.";
-  $("tgDel").classList.toggle("hidden", !tgSaved);
   $("pingInfo").textContent = pingSaved ? "İzleme adresi kayıtlı ✓" : "İzleme adresi yok.";
-  $("sumNotif").textContent = tgSaved ? "Telegram açık" : "Telegram yok";
+  renderPush();
 }
 function trackDev(k, name, on){            // cihaz çevrimdışı/çevrimiçi olunca haber ver (sayfa açıkken)
   if(devOn[k] !== null && devOn[k] !== on){
@@ -631,7 +661,7 @@ function alarmNotify(){
     o.start(); setTimeout(()=>{o.stop();ctx.close();},700);
   }catch(_){}
   if("Notification" in window && Notification.permission==="granted"){
-    showNote("🚨 Bariyer alarmı", "Işın kesildi, siren çalıyor.", "bariyer");
+    if(!pushAcik()) showNote("🚨 Bariyer alarmı", "Işın kesildi, siren çalıyor.", "bariyer");
   }
 }
 
@@ -711,7 +741,6 @@ function listen(){
   }));
   subs.push(onValue(ref(db,"secret"), s => {      // sadece "kayıtlı mı" bilgisi alınır, değerler ekranda tutulmaz
     const v = s.val() || {};
-    tgSaved = !!(v.telegram && v.telegram.token && v.telegram.chatId);
     pingSaved = !!(v.ping && v.ping.url);
     renderSecrets();
   }));
@@ -719,12 +748,12 @@ function listen(){
   subs.push(onValue(query(ref(db,"log"), limitToLast(30)), s => {
     const arr=[], keys=[]; s.forEach(c=>{ arr.push(c.val()); keys.push(c.key); });
     // "sadece bildirim" saatinde ışın kesilince sayfa açıksa telefona bildirim
-    if(logKeys) keys.forEach((k,i)=>{ if(!logKeys.has(k) && arr[i] && arr[i].type==="notice") showNote("🔔 Bariyer: ışın kesildi", "Sadece bildirim saatleri: siren çalmadı.", "notice"); });
+    if(logKeys && !pushAcik()) keys.forEach((k,i)=>{ if(!logKeys.has(k) && arr[i] && arr[i].type==="notice") showNote("🔔 Bariyer: ışın kesildi", "Sadece bildirim saatleri: siren çalmadı.", "notice"); });
     logKeys = new Set(keys);
     logs = arr.reverse(); renderLog();
   }));
 }
-function unlisten(){ subs.forEach(u=>u()); subs=[]; prevSiren=null; prevActive=null; devOn={alici:null,verici:null}; tgSaved=pingSaved=false; logKeys=null; }
+function unlisten(){ subs.forEach(u=>u()); subs=[]; prevSiren=null; prevActive=null; devOn={alici:null,verici:null}; pingSaved=false; logKeys=null; }
 
 /* ---------- uygulama olarak kurma (PWA) ---------- */
 let deferredInstall = window.__bip || null;
@@ -753,7 +782,7 @@ onAuthStateChanged(auth, u => {
   $("login").classList.toggle("hidden", !!u);
   $("panel").classList.toggle("hidden", !u);
   $("userbar").classList.toggle("hidden", !u);
-  if(u){ $("who").textContent = u.email; listen(); } else unlisten();
+  if(u){ $("who").textContent = u.email; listen(); if(pushAcik() && "Notification" in window && Notification.permission==="granted") pushKur().catch(()=>{}); } else unlisten();
 });
 </script>
 </body>
