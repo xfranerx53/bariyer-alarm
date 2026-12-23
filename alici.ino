@@ -1,14 +1,10 @@
-// ALICI (tek ESP32)  |  Sürüm 4.4
-// YENİ (v4.4): Kumanda: zaten açıkken A, zaten kapalıyken B tekrar kayıt/Telegram üretmez; alarm sürerken D tekrar
-//            alarm yazmaz; B, henüz Firebase'e yazılmamış alarmı iptal eder (alarm tekrar "çalıyor" görünmez).
-// YENİ (v4.3): Panel komutları hızlandı (7-8 sn -> ~1 sn). Firebase bağlantısı her istekte yeniden kurulmuyor,
-//            açık tutuluyor (her yeni güvenli bağlantı ESP32'de 1-2 sn sürüyordu).
-// YENİ (v4.2): Kumanda daha hızlı: alıcı toleransı artırıldı (zayıf/bozuk sinyal de çözülür), kumanda komutu gelince
-//            ana döngü beklemeyi bırakıp Firebase'e hemen yazar.
-// YENİ (v4.1): 433 MHz uzaktan kumanda (RX470C alıcı modülü). VCC -> 3V3, GND -> GND, DATA -> D33, ANT -> 17 cm tel.
-//            Tuşlar panelden "Öğret" ile tanıtılır (kartın hafızasında saklanır, internet olmasa da çalışır).
-//            A = Güvenlik açık, B = Güvenlik kapalı, C = Alarmı sustur, D = Alarmı başlat (panik).
-//            Gerekli kütüphane: "rc-switch" (sui77) - Arduino IDE > Kütüphane Yöneticisi.
+// ALICI (tek ESP32)  |  Sürüm 5.0
+// YENİ (v5.0): Kumanda kaldırıldı, yerine AÇ/KAPA ANAHTARI (kalıcı konumlu, "tık tık") geldi:
+//            Anahtarın bir ucu D33, diğer ucu GND. Anahtar AÇIK (kontak kapalı) = güvenlik açık.
+//            Anahtar KAPALI konuma alınınca: güvenlik kapanır, çalan alarm susar. Tekrar AÇIK: güvenlik yeniden açılır.
+//            Anahtar sadece konum değiştiğinde komut verir; panelden yapılan değişiklikleri ezmez.
+//            Zamanlama programlarına tür eklendi: "Alarm çalsın" veya "Sadece bildirim" (siren çalmaz, Telegram gelir).
+//            Firebase: schedules = "başlangıç,bitiş,günler,tür;..." (tür 0 = alarm, 1 = sadece bildirim; yoksa 0).
 // YENİ (v4.0): Verici ESP32 kaldırıldı. Bariyerin alarm rölesi 60 m kabloyla DOĞRUDAN bu karta bağlanır:
 //            Bariyer COM -> GND, Bariyer NC -> D27 (+ D27 ile 3V3 arasına 4,7 kΩ direnç, D27 ile GND arasına 100 nF kondansatör).
 //            Kontak 50 ms boyunca kesintisiz açık kalırsa alarm sayılır (uzun kablodaki parazit alarm vermesin).
@@ -40,11 +36,10 @@
 #include <Preferences.h>
 #include <time.h>
 #include <esp_system.h>
-#include <RCSwitch.h>
 #include "secrets.h"
 
 const char* API_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";
-const char* FW = "4.4";                 // yazılım sürümü (panelde görünür)
+const char* FW = "5.0";                 // yazılım sürümü (panelde görünür)
 const char* DB_URL  = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
 
 const int SIREN_PIN = 26;
@@ -56,15 +51,10 @@ const int MUTE_PIN = 14;        // Susturma düğmesi: bir ucu D14, diğer ucu G
 
 const char* AP_NAME = "Bariyer-Alici-Kurulum";
 
-const int RF_PIN = 33;                   // 433 MHz alıcı DATA
-RCSwitch rf;
-Preferences rfPrefs;
-volatile unsigned long rfCode[4] = {0, 0, 0, 0};   // A, B, C, D tuşlarının kodları (0 = öğretilmedi)
-volatile int rfLearn = 0;            // panelden: 1-4 = o tuşu öğrenmeyi bekle
-volatile bool rfLearnDone = false;   // öğrenildi, Firebase'e yazılacak
-volatile int rfArmCmd = -1;          // kumandadan: 1 = güvenlik aç, 0 = kapat (Firebase'e yazılacak)
-volatile bool rfMuteLog = false;     // kumandayla susturuldu
-volatile bool alarmByRemote = false; // son alarm kumandadan (panik)
+const int KEY_PIN = 33;              // aç/kapa anahtarı: bir ucu D33, diğer ucu GND
+volatile int keyCmd = -1;            // anahtardan: 1 = güvenlik aç, 0 = kapat (Firebase'e yazılacak)
+volatile bool keyOn = false;         // anahtarın şu anki konumu (panelde gösterilir)
+volatile bool notifyOnlyPending = false;  // "sadece bildirim" saatinde ışın kesildi
 const int BEAM_PIN = 27;                 // bariyer NC kontağı (COM -> GND)
 const unsigned long BEAM_DEBOUNCE = 50;  // kontak bu kadar ms kesintisiz açık kalırsa gerçek kesinti sayılır
 const unsigned long BEAM_COOLDOWN = 3000;// iki alarm arası en az 3 sn
@@ -109,10 +99,10 @@ volatile bool schedOn = false;       // zamanlama açık mı (panelden)
 volatile int schedStartMin = 0;      // koruma başlangıcı (gün başından dakika)
 volatile int schedEndMin = 0;        // koruma bitişi (başlangıçla aynıysa 24 saat)
 volatile int schedDays = 127;        // gün maskesi: bit0 = Pazartesi ... bit6 = Pazar
-volatile bool schedActiveNow = true; // şu an zamanlamaya göre koruma devrede mi
+volatile int schedModeNow = 2;       // şu an: 2 = alarm çalar, 1 = sadece bildirim, 0 = hiçbir şey
 const int MAX_SCHED = 6;             // en fazla program sayısı (panelle aynı)
 volatile int schedCnt = 0;           // panelden gelen program sayısı (0 = eski tek zamanlama alanları geçerli)
-volatile int schedA[MAX_SCHED], schedB[MAX_SCHED], schedD[MAX_SCHED];   // her programın başlangıç, bitiş, gün maskesi
+volatile int schedA[MAX_SCHED], schedB[MAX_SCHED], schedD[MAX_SCHED], schedM[MAX_SCHED];   // her programın başlangıç, bitiş, gün maskesi
 volatile unsigned long alarmSeq = 0; // kabul edilen her yeni alarmda artar (otomatik susturma sayacını yeniler)
 volatile bool mutePending = false;   // otomatik susturuldu, Firebase'e yazılacak
 
@@ -140,25 +130,27 @@ bool inWindow(int a, int b, int d, int day, int prev, int m) {
   return (((d >> day) & 1) && m >= a) || (((d >> prev) & 1) && m < b);   // gece yarısını aşan aralık
 }
 
-bool computeSched() {
-  if (!schedOn) return true;
+// 2 = alarm çalar, 1 = sadece bildirim, 0 = korumasız. "Alarm" programı "bildirim" programından önce gelir.
+int computeSched() {
+  if (!schedOn) return 2;
   time_t t = time(nullptr);
-  if (t < 1700000000) return true;                 // saat henüz alınamadı: güvenli taraf (koruma açık)
+  if (t < 1700000000) return 2;                    // saat henüz alınamadı: güvenli taraf (alarm çalar)
   struct tm tmv; localtime_r(&t, &tmv);
   int day = (tmv.tm_wday + 6) % 7;                 // 0 = Pazartesi
   int prev = (day + 6) % 7;
   int m = tmv.tm_hour * 60 + tmv.tm_min;
   int n = schedCnt;
-  if (n <= 0) return inWindow(schedStartMin, schedEndMin, schedDays, day, prev, m);   // eski tek zamanlama
-  for (int i = 0; i < n && i < MAX_SCHED; i++)     // programlardan biri içindeyse koruma devrede
-    if (inWindow(schedA[i], schedB[i], schedD[i], day, prev, m)) return true;
-  return false;
+  if (n <= 0) return inWindow(schedStartMin, schedEndMin, schedDays, day, prev, m) ? 2 : 0;   // eski tek zamanlama
+  int best = 0;
+  for (int i = 0; i < n && i < MAX_SCHED; i++)
+    if (inWindow(schedA[i], schedB[i], schedD[i], day, prev, m)) { int md = schedM[i] ? 1 : 2; if (md > best) best = md; }
+  return best;
 }
 
 // Panelden gelen "başlangıç,bitiş,günler;başlangıç,bitiş,günler;..." yazısını okur.
 // Alan yoksa veya hiç geçerli program çıkmazsa schedCnt = 0 olur (eski tek zamanlama kullanılır).
 void parseSchedules(const String& r) {
-  int a[MAX_SCHED], b[MAX_SCHED], d[MAX_SCHED], n = 0;
+  int a[MAX_SCHED], b[MAX_SCHED], d[MAX_SCHED], md[MAX_SCHED], n = 0;
   int k = r.indexOf("\"schedules\":\"");
   if (k >= 0) {
     int p = k + 13;                                // "schedules":" ifadesinden sonrası
@@ -175,7 +167,9 @@ void parseSchedules(const String& r) {
         if (c1 > 0 && c2 > c1) {
           int va = part.substring(0, c1).toInt();
           int vb = part.substring(c1 + 1, c2).toInt();
-          int vd = part.substring(c2 + 1).toInt();
+          int c3 = part.indexOf(',', c2 + 1);
+          int vd = (c3 > c2) ? part.substring(c2 + 1, c3).toInt() : part.substring(c2 + 1).toInt();
+          md[n] = (c3 > c2) ? part.substring(c3 + 1).toInt() : 0;
           if (va < 0) va = 0; if (va > 1439) va = 1439;
           if (vb < 0) vb = 0; if (vb > 1439) vb = 1439;
           a[n] = va; b[n] = vb; d[n] = vd & 127; n++;
@@ -184,14 +178,15 @@ void parseSchedules(const String& r) {
       }
     }
   }
-  for (int i = 0; i < n; i++) { schedA[i] = a[i]; schedB[i] = b[i]; schedD[i] = d[i]; }
+  for (int i = 0; i < n; i++) { schedA[i] = a[i]; schedB[i] = b[i]; schedD[i] = d[i]; schedM[i] = md[i]; }
   schedCnt = n;                                    // sayı en son yazılır
 }
 
 // ---------------------------------------------------------------- bariyer kontağı (kablolu)
 void triggerAlarm() {
   rxAlarms++;
-  if (armed && schedActiveNow) {
+  if (armed && schedModeNow == 1) { notifyOnlyPending = true; return; }   // sadece bildirim saatleri: siren yok
+  if (armed && schedModeNow == 2) {
     if (!alarmActive || sirenRepeat) { sirenOn = true; alarmActive = true; fbPending = true; alarmSeq++; alarmNotifyPending = true; }
     else ignoredAlarms++;     // aynı alarm içinde tekrar kesinti: siren yeniden çalmaz
   }
@@ -292,51 +287,31 @@ const char* bootReason() {
   }
 }
 
-void doMute();
-// ---------------------------------------------------------------- 433 MHz kumanda
-void rfLoad() {
-  rfPrefs.begin("rf", false);
-  for (int i = 0; i < 4; i++) rfCode[i] = rfPrefs.getULong((String("k") + i).c_str(), 0);
-}
-void rfHandle(unsigned long v) {
-  if (rfLearn >= 1 && rfLearn <= 4) {                 // öğrenme modu: gelen kodu o tuşa kaydet
-    int k = rfLearn - 1;
-    for (int i = 0; i < 4; i++) if (i != k && rfCode[i] == v) { rfCode[i] = 0; rfPrefs.putULong((String("k") + i).c_str(), 0); }
-    rfCode[k] = v; rfPrefs.putULong((String("k") + k).c_str(), v);
-    rfLearn = 0; rfLearnDone = true;
-    Serial.printf("KUMANDA: %c tusu ogrenildi (kod %lu)\n", 'A' + k, v);
-    return;
-  }
-  int k = -1;
-  for (int i = 0; i < 4; i++) if (rfCode[i] && rfCode[i] == v) k = i;
-  if (k < 0) { Serial.printf("KUMANDA: bilinmeyen kod %lu\n", v); return; }
-  Serial.printf("KUMANDA: %c tusu\n", 'A' + k);
-  if (k == 0) { if (!armed || rfArmCmd == 0) { armed = true; rfArmCmd = 1; } }
-  else if (k == 1) {
-    bool ringing = sirenOn || alarmActive;
-    if (armed || ringing || rfArmCmd == 1) { armed = false; rfArmCmd = 0; }
-    if (ringing) { testUntil = 0; sirenOn = false; alarmActive = false; fbPending = false; alarmByRemote = false; }
-  }
-  else if (k == 2) { if (sirenOn || alarmActive) { doMute(); rfMuteLog = true; } }
-  else if (k == 3 && alarmActive) { /* alarm zaten çalıyor */ }
-  else if (k == 3) { rxAlarms++; sirenOn = true; alarmActive = true; fbPending = true; alarmSeq++; alarmNotifyPending = true; alarmByRemote = true; }
-}
-void rfTask(void*) {
-  rfLoad();
-  rf.enableReceive(digitalPinToInterrupt(RF_PIN));
-  rf.setReceiveTolerance(80);          // varsayılan 60; uzak/zayıf sinyalde kodu daha kolay çözer
-  unsigned long lastV = 0, lastT = 0;
+// ---------------------------------------------------------------- aç/kapa anahtarı
+// Anahtarı 10 ms'de bir okur; konum 80 ms boyunca sabit kalırsa değişmiş sayılır. Sadece konum değişince komut verir.
+void keyTask(void*) {
+  pinMode(KEY_PIN, INPUT_PULLUP);
+  bool stable = digitalRead(KEY_PIN) == LOW;      // LOW = kontak kapalı = anahtar AÇIK
+  keyOn = stable;
+  unsigned long changeAt = 0;
   for (;;) {
-    if (rf.available()) {
-      unsigned long v = rf.getReceivedValue();
-      rf.resetAvailable();
-      unsigned long now = millis();
-      if (v != 0 && rf.getReceivedBitlength() >= 12) {
-        if (v != lastV || now - lastT > 1000) rfHandle(v);   // basılı tutunca tekrar tekrar uygulanmasın
-        lastV = v; lastT = now;
+    bool raw = digitalRead(KEY_PIN) == LOW;
+    unsigned long now = millis();
+    if (raw != stable) {
+      if (!changeAt) changeAt = now;
+      if (now - changeAt >= 80) {
+        stable = raw; changeAt = 0; keyOn = stable; vSeen = true;
+        if (stable) {                              // AÇIK: güvenlik açılır
+          Serial.println("ANAHTAR: ACIK -> guvenlik acik");
+          armed = true; keyCmd = 1;
+        } else {                                   // KAPALI: güvenlik kapanır, alarm susar
+          Serial.println("ANAHTAR: KAPALI -> guvenlik kapali, alarm susturuldu");
+          armed = false; keyCmd = 0;
+          testUntil = 0; sirenOn = false; alarmActive = false; fbPending = false;
+        }
       }
-    }
-    vTaskDelay(2 / portTICK_PERIOD_MS);
+    } else changeAt = 0;
+    vTaskDelay(10 / portTICK_PERIOD_MS);
   }
 }
 
@@ -407,7 +382,7 @@ void outputTask(void*) {
     bool testActive = (long)(testUntil - now) > 0;
 
     // Zamanlama (saniyede bir)
-    if (now - lastSched > 1000) { lastSched = now; schedActiveNow = computeSched(); }
+    if (now - lastSched > 1000) { lastSched = now; schedModeNow = computeSched(); }
 
     // Otomatik susturma: panelde yazılan süre (boşsa siren/ışık sürelerinden uzun olanı) dolunca alarm kendiliğinden susturulur
     int autoSec = 0;
@@ -607,7 +582,7 @@ void setup() {
   loadCreds();
   WiFi.mode(WIFI_STA);
   xTaskCreate(beamTask, "beam", 3072, NULL, 2, NULL);
-  xTaskCreate(rfTask, "rf", 4096, NULL, 2, NULL);
+  xTaskCreate(keyTask, "key", 3072, NULL, 2, NULL);
   xTaskCreate(uiTask, "ui", 4096, NULL, 1, NULL);
   xTaskCreate(outputTask, "out", 4096, NULL, 1, NULL);
 
@@ -663,6 +638,16 @@ void loop() {
       notify(String("🚨 ALARM! Bariyer ışını kesildi") + (t != "" ? String(" (") + t + ")" : String("")) + ". Siren çalıyor.");
     }
   }
+  if (notifyOnlyPending) {
+    notifyOnlyPending = false;
+    static unsigned long lastNoteTg = 0;
+    if (lastNoteTg == 0 || millis() - lastNoteTg > 20000) {
+      lastNoteTg = millis();
+      String t = nowStr();
+      notify(String("🔔 Bariyer ışını kesildi") + (t != "" ? String(" (") + t + ")" : String("")) + ". Sadece bildirim saatleri: siren çalmadı.");
+      if (idToken != "") logEvent("notice", "bariyer");
+    }
+  }
   tgFlush();
 
   if (idToken != "") {
@@ -685,8 +670,7 @@ void loop() {
       Serial.printf("ALARM! Firebase'e yaziliyor (alinan toplam: %lu, yok sayilan: %lu)\n", rxAlarms, ignoredAlarms);
       if (dbPatch("/alarm", "{\"triggered\":true,\"siren\":true,\"lastTrigger\":{\".sv\":\"timestamp\"}}")) {
         fbPending = false;
-        logEvent("alarm", alarmByRemote ? "kumanda" : "bariyer");
-        alarmByRemote = false;
+        logEvent("alarm", "bariyer");
       }
     }
     // 2) Süre dolduysa Firebase'e "siren kapalı" yaz
@@ -698,8 +682,7 @@ void loop() {
       if (alarmActive) mutePending = false;
       else if (dbPatch("/alarm", "{\"siren\":false,\"triggered\":false}")) {
         mutePending = false;
-        if (muteKind == 1 && rfMuteLog) { rfMuteLog = false; logEvent("mute", "kumanda"); notify("🔇 Alarm kumandayla susturuldu."); }
-        else if (muteKind == 1) { logEvent("mute", "alici-buton"); notify("🔇 Alarm alıcı düğmesiyle susturuldu."); }
+        if (muteKind == 1) { logEvent("mute", "alici-buton"); notify("🔇 Alarm alıcı düğmesiyle susturuldu."); }
         else { logEvent("automute", "alici"); notify("🔇 Alarm kendiliğinden susturuldu (otomatik susturma)."); }
       }
     }
@@ -708,24 +691,18 @@ void loop() {
     if (evVerOff) { if (logEvent("verici_offline", "alici")) evVerOff = false; }
     if (evVerOn)  { if (logEvent("verici_online", "alici")) evVerOn = false; }
     if (evBeam)   { if (logEvent("beam_stuck", "alici")) evBeam = false; }
-    // 2d) Kumanda: güvenlik aç/kapat ve öğrenilen tuşu Firebase'e yaz
-    if (rfArmCmd >= 0) {
-      int c = rfArmCmd;
+    // 2d) Anahtar: güvenlik aç/kapat
+    if (keyCmd >= 0) {
+      int c = keyCmd;
       if (dbPatch("/alarm", c ? "{\"armed\":true}" : "{\"armed\":false,\"siren\":false,\"triggered\":false}")) {
-        rfArmCmd = -1; logEvent(c ? "arm" : "disarm", "kumanda");
-        notify(c ? "🛡️ Güvenlik kumandayla açıldı." : "🔓 Güvenlik kumandayla kapatıldı.");
+        keyCmd = -1; logEvent(c ? "arm" : "disarm", "anahtar");
+        notify(c ? "🛡️ Güvenlik anahtarla açıldı." : "🔓 Güvenlik anahtarla kapatıldı (alarm susturuldu).");
       }
-    }
-    if (rfLearnDone) {
-      if (dbPatch("/alarm", "{\"rfLearn\":0}")) rfLearnDone = false;
-      lastStatus = 0;                                  // öğrenilen tuşlar panele hemen yazılsın
     }
     // 3) Panel durumunu oku
     String r = dbGet("/alarm");
     if (r != "") {
-      if (rfArmCmd < 0) armed = r.indexOf("\"armed\":true") >= 0;   // kumanda komutu yazılmadan üzerine yazma
-      int rl = r.indexOf("\"rfLearn\":");
-      if (!rfLearnDone) rfLearn = (rl >= 0) ? r.substring(rl + 10).toInt() : 0;
+      if (keyCmd < 0) armed = r.indexOf("\"armed\":true") >= 0;   // anahtar komutu yazılmadan üzerine yazma
       bool fbSiren = r.indexOf("\"siren\":true") >= 0;
       int i = r.indexOf("\"sirenSeconds\":");
       sirenSeconds = (i >= 0) ? r.substring(i + 15).toInt() : 60;
@@ -776,7 +753,7 @@ void loop() {
     // 4) Cihaz durumunu panele bildir (20 sn'de bir)
     if (lastStatus == 0 || vSeen || millis() - lastStatus > 20000) {   // ışın durumu değişince hemen
       vSeen = false;
-      String j = String("{\"alici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"rssi\":") + WiFi.RSSI() + ",\"fw\":\"" + FW + "\",\"wired\":true,\"rf\":\"" + (rfCode[0] ? "1" : "0") + (rfCode[1] ? "1" : "0") + (rfCode[2] ? "1" : "0") + (rfCode[3] ? "1" : "0") + "\",\"contact\":" + (vContact ? "true" : "false") + "}}";
+      String j = String("{\"alici\":{\"lastSeen\":{\".sv\":\"timestamp\"},\"rssi\":") + WiFi.RSSI() + ",\"fw\":\"" + FW + "\",\"wired\":true,\"key\":" + (keyOn ? "true" : "false") + ",\"contact\":" + (vContact ? "true" : "false") + "}}";
       if (dbPatch("/status", j)) lastStatus = millis(); else vSeen = true;
     }
   }
@@ -802,7 +779,7 @@ void loop() {
 
   // 1 sn bekle; ama kumanda/alarm/susturma gelirse beklemeyi hemen bırak
   for (int i = 0; i < 50; i++) {
-    if (rfArmCmd >= 0 || fbPending || mutePending || rfLearnDone || vSeen) break;
+    if (keyCmd >= 0 || fbPending || mutePending || notifyOnlyPending || vSeen) break;
     delay(20);
   }
 }

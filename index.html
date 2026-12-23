@@ -160,6 +160,7 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   <div class="card">
     <div class="row" style="border-top:0;padding-top:0"><div><b>Alarm kutusu</b><div class="small" id="aliciInfo">—</div></div><span class="chip na" id="aliciChip">—</span></div>
     <div class="row"><div><b>Bariyer</b><div class="small" id="beamInfo">—</div></div><span class="chip na" id="beamChip">—</span></div>
+    <div class="row"><div><b>Anahtar</b><div class="small" id="keyInfo">Kapatıp açınca alarm susar</div></div><span class="chip na" id="keyChip">—</span></div>
   </div>
 
   <details class="card set" id="logCard">
@@ -228,19 +229,11 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   <details class="set">
     <summary>🕒 Zamanlama <span class="sum" id="sumSched"></span></summary>
     <div class="body">
-      <label class="check"><input type="checkbox" id="schedOn"> Sadece seçtiğim saatlerde koru</label>
+      <label class="check"><input type="checkbox" id="schedOn"> Gün ve saate göre çalışsın</label>
       <div id="schedList"></div>
       <button type="button" class="alt" id="schedAdd">+ Saat aralığı ekle</button>
-      <div class="small" style="margin-top:8px">Örnek: 22:00 – 06:00 gece boyunca korur. Başlangıç ile bitiş aynıysa gün boyu korur.</div>
+      <div class="small" style="margin-top:8px">Her program için "Alarm çalsın" veya "Sadece bildirim" seç. Programların dışındaki saatlerde hiçbir şey olmaz. Örnek: 22:00 – 06:00 gece boyunca. Başlangıç ile bitiş aynıysa gün boyu.</div>
       <div class="small" id="schedInfo" style="margin-top:8px"></div>
-    </div>
-  </details>
-
-  <details class="set">
-    <summary>🎛️ Kumanda <span class="sum" id="sumRf"></span></summary>
-    <div class="body">
-      <div class="small" style="margin-top:12px">"Öğret"e bas, sonra kumandada o tuşa bas.</div>
-      <div id="rfList"></div>
     </div>
   </details>
 
@@ -428,17 +421,17 @@ function fromMin(n){ n=n||0; return String(Math.floor(n/60)).padStart(2,"0")+":"
 function parseScheds(){                           // Firebase'deki "başlangıç,bitiş,günler;..." yazısını listeye çevirir
   const s = alarm.schedules;
   if(typeof s === "string"){
-    const out = s.split(";").map(p=>p.split(",").map(Number)).filter(x=>x.length===3 && x.every(Number.isFinite))
-      .map(x=>({a:x[0], b:x[1], d:x[2]&127}));
+    const out = s.split(";").map(p=>p.split(",").map(Number)).filter(x=>(x.length===3||x.length===4) && x.every(Number.isFinite))
+      .map(x=>({a:x[0], b:x[1], d:x[2]&127, m:x[3]?1:0}));
     if(out.length) return out.slice(0,MAXS);
   }
   // eski tek zamanlama alanları (alıcı da aynısını yapar)
-  return [{a:alarm.schedStart||0, b:alarm.schedEnd||0, d:alarm.schedDays===undefined?127:alarm.schedDays}];
+  return [{a:alarm.schedStart||0, b:alarm.schedEnd||0, d:alarm.schedDays===undefined?127:alarm.schedDays, m:0}];
 }
 function saveScheds(list){
   const f = list[0];
   // eski alanlara ilk programı da yazarız (eski alıcı yazılımı yine de bir program uygulasın)
-  setCfg({schedules:list.map(x=>x.a+","+x.b+","+x.d).join(";"), schedStart:f.a, schedEnd:f.b, schedDays:f.d});
+  setCfg({schedules:list.map(x=>x.a+","+x.b+","+x.d+","+(x.m?1:0)).join(";"), schedStart:f.a, schedEnd:f.b, schedDays:f.d});
 }
 function dayLabel(d){
   if(d===D_ALL) return "Her gün";
@@ -454,6 +447,7 @@ function schedHtml(x,i,n){
       <div><label>Başlangıç</label><input type="time" data-role="a"></div>
       <div><label>Bitiş</label><input type="time" data-role="b"></div>
     </div>
+    <div class="two" style="margin-top:8px"><button type="button" data-act="mode" data-m="0">🚨 Alarm çalsın</button><button type="button" data-act="mode" data-m="1">🔔 Sadece bildirim</button></div>
     <div class="dayrow">${DAYN.map((nm,k)=>`<button type="button" data-act="day" data-d="${k}">${nm}</button>`).join("")}</div>
     <div class="presets">
       <button type="button" class="alt" data-act="preset" data-m="${D_WEEKDAY}">Hafta içi</button>
@@ -471,6 +465,7 @@ function renderSchedList(){
     if(document.activeElement !== ia) ia.value = fromMin(x.a);
     if(document.activeElement !== ib) ib.value = fromMin(x.b);
     el.querySelector('[data-role="lbl"]').textContent = dayLabel(x.d);
+    el.querySelectorAll('[data-act="mode"]').forEach(bt=>{ bt.className = (+bt.dataset.m === (x.m?1:0)) ? "" : "alt"; });
     el.querySelectorAll('[data-act="day"]').forEach((bt,k)=>{ bt.className = (x.d>>k)&1 ? "" : "alt"; });
   });
   box.classList.toggle("off", !alarm.schedOn);
@@ -487,12 +482,13 @@ $("schedList").onclick = e => {
   const list = parseScheds(), i = +el.dataset.i, x = list[i]; if(!x) return;
   if(t.dataset.act === "day") x.d ^= (1 << (+t.dataset.d));
   else if(t.dataset.act === "preset") x.d = +t.dataset.m;
+  else if(t.dataset.act === "mode") x.m = +t.dataset.m;
   else if(t.dataset.act === "del"){ if(list.length < 2) return; list.splice(i,1); }
   saveScheds(list);
 };
 $("schedAdd").onclick = () => {
   const list = parseScheds(); if(list.length >= MAXS) return toast("En fazla "+MAXS+" program eklenebilir");
-  list.push({a:22*60, b:6*60, d:D_ALL});
+  list.push({a:22*60, b:6*60, d:D_ALL, m:0});
   saveScheds(list);
 };
 $("schedOn").onchange = e => setCfg({schedOn:e.target.checked});
@@ -509,15 +505,20 @@ function autoSecs(){                       // alıcıdaki hesapla aynı
   if(sl <= 0 || (lUsed && ll <= 0)) return 0;
   return Math.max(sl, lUsed ? ll : 0);
 }
-function inSchedule(){                     // alıcıdaki hesapla aynı: programlardan biri içindeyse koruma devrede
-  if(!alarm.schedOn) return true;
+function schedMode(){                     // alıcıdaki hesapla aynı: 2 = alarm çalar, 1 = sadece bildirim, 0 = korumasız
+  if(!alarm.schedOn) return 2;
   const t=istNow(), prev=(t.day+6)%7;
-  return parseScheds().some(({a,b,d})=>{
-    if(a===b) return !!((d>>t.day)&1);
-    if(a<b) return !!((d>>t.day)&1) && t.min>=a && t.min<b;
-    return (!!((d>>t.day)&1) && t.min>=a) || (!!((d>>prev)&1) && t.min<b);
+  let best = 0;
+  parseScheds().forEach(({a,b,d,m})=>{
+    let inn;
+    if(a===b) inn = !!((d>>t.day)&1);
+    else if(a<b) inn = !!((d>>t.day)&1) && t.min>=a && t.min<b;
+    else inn = (!!((d>>t.day)&1) && t.min>=a) || (!!((d>>prev)&1) && t.min<b);
+    if(inn) best = Math.max(best, m ? 1 : 2);
   });
+  return best;
 }
+function inSchedule(){ return schedMode() === 2; }
 
 /* susturma sesi: bu cihazın tercihi (tarayıcı hafızasında) */
 function soundOn(){ try{ return localStorage.getItem("muteSound")!=="0"; }catch(_){ return true; } }
@@ -549,30 +550,7 @@ $("lightSec").onchange = e => limitChange(e,"lightSeconds");
 $("lightAlarm").onchange = e => setCfg({lightAlarm:e.target.checked});
 
 function setVal(id, v){ const el=$(id); if(document.activeElement !== el) el.value = v; }
-const RF_KEYS = [["A","🛡️ Güvenlik açık"],["B","🔓 Güvenlik kapalı"],["C","🔇 Alarmı sustur"],["D","🚨 Alarmı başlat (panik)"]];
-let rfTimer = null;
-async function rfTeach(n){
-  try{ await update(ref(db,"alarm"),{rfLearn:n}); toast(RF_KEYS[n-1][0]+" tuşuna şimdi kumandadan bas"); }
-  catch(_){ toast("Gönderilemedi"); return; }
-  clearTimeout(rfTimer);
-  rfTimer = setTimeout(async () => { if(alarm.rfLearn){ try{ await update(ref(db,"alarm"),{rfLearn:0}); }catch(_){} toast("Tuş tanıtılamadı, tekrar dene"); } }, 30000);
-}
-function renderRf(){
-  const a = status.alici || {}, m = a.rf || "0000", learning = alarm.rfLearn || 0;
-  const fwOk = parseFloat(a.fw) >= 4.1;
-  let h = fwOk ? "" : '<div class="small" style="margin-top:10px">⚠️ Alıcıya v4.1 yazılımı yüklenmeli.</div>';
-  RF_KEYS.forEach((k,i)=>{
-    const st = learning===i+1 ? "⏳ Kumandada tuşa bas…" : (m[i]==="1" ? "✅ Tanıtıldı" : "Tanıtılmadı");
-    h += '<div class="row"><div><b>'+k[0]+' tuşu</b> · '+k[1]+'<div class="small">'+st+'</div></div><button type="button" class="alt" style="width:auto;margin:0;padding:8px 14px" data-rf="'+(i+1)+'"'+(fwOk?"":" disabled")+'>Öğret</button></div>';
-  });
-  $("rfList").innerHTML = h;
-  $("rfList").querySelectorAll("button[data-rf]").forEach(b => b.onclick = () => rfTeach(+b.dataset.rf));
-  const n = (m.match(/1/g)||[]).length;
-  $("sumRf").textContent = n ? n+"/4 tuş tanıtıldı" : "Tanıtılmadı";
-}
-
 function renderSettings(){
-  renderRf();
   const sBlink = alarm.sirenMode==="blink";
   $("sBlink").className  = sBlink ? "" : "alt";
   $("sSteady").className = sBlink ? "alt" : "";
@@ -587,8 +565,8 @@ function renderSettings(){
   renderSchedList();
   const sl = parseScheds();
   const fwOld = sl.length > 1 && !(status.alici && parseFloat(status.alici.fw) >= 3.7);
-  $("schedInfo").textContent = !alarm.schedOn ? "Zamanlama kapalı." : (inSchedule() ? "Şu an koruma saatleri içinde: koruma devrede." : "Şu an koruma saatleri dışında: alarm çalmaz.")
-    + (fwOld ? " ⚠️ Alıcıda yazılım v3.7'den eski: birden fazla program için alıcıya v3.7 yüklenmeli, o zamana kadar yalnızca ilk program geçerli." : "");
+  const smd = schedMode();
+  $("schedInfo").textContent = !alarm.schedOn ? "Zamanlama kapalı: her an alarm çalar." : (smd===2 ? "Şu an: alarm çalar." : smd===1 ? "Şu an: sadece bildirim gelir, siren çalmaz." : "Şu an: program dışı, hiçbir şey olmaz.");
   const au = autoSecs();
   $("autoInfo").textContent = au ? "Otomatik susturma: alarmdan "+au+" sn sonra kendiliğinden susturulur." : "Otomatik susturma kapalı.";
   if(document.activeElement !== $("autoMuteOn")) $("autoMuteOn").checked = alarm.autoMuteOn !== false;
@@ -646,7 +624,8 @@ function renderHero(){
   if(alarm.siren){ cls="bad"; dot="🚨"; txt="ALARM ÇALIYOR"; }
   else if(alarm.triggered){ cls="bad"; dot="🚨"; txt="Alarm verildi (susturulmadı)"; }
   else if(alarm.armed===false){ cls="off"; dot="⏸"; txt="Güvenlik kapalı"; }
-  else if(alarm.armed===true && !inSchedule()){ cls="off"; dot="🕒"; txt="Zamanlama dışı"; }
+  else if(alarm.armed===true && schedMode()===1){ cls="ok"; dot="🔔"; txt="Sadece bildirim"; }
+  else if(alarm.armed===true && schedMode()===0){ cls="off"; dot="🕒"; txt="Zamanlama dışı"; }
   else if(alarm.armed===true){ cls="ok"; dot="✓"; txt="Korunuyor"; }
   hero.className="card hero "+cls; $("dot").textContent=dot; $("state").textContent=txt;
   $("last").textContent = alarm.lastTrigger ? "Son alarm: "+ago(alarm.lastTrigger)+" ("+clock(alarm.lastTrigger)+")" : "Henüz alarm yok";
@@ -675,15 +654,17 @@ function renderDevices(){
     $("beamInfo").textContent = a.contact ? "Işın kesik veya kablo bağlı değil" : "Işın sağlam";
   }else if(aOn){ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Kutuya yeni yazılım yüklenmeli"; }
   else{ setChip("beamChip","na","Bilinmiyor"); $("beamInfo").textContent="Alarm kutusuna ulaşılamıyor"; }
+  if(aOn && a.key !== undefined){ if(a.key) setChip("keyChip","ok","Açık"); else setChip("keyChip","na","Kapalı"); }
+  else setChip("keyChip","na","—");
 }
 
 const LABEL = {
   alarm:["🚨","Alarm: ışın kesildi",true], mute:["🔇","Alarm susturuldu"], automute:["🔇","Alarm kendiliğinden susturuldu"], arm:["🟢","Güvenlik açıldı"],
   disarm:["🔓","Güvenlik kapatıldı"], test:["🔧","Siren testi"], timeout:["⏱","Siren süre dolunca durdu"],
-  boot:["🔌","Alıcı açıldı"], verici_offline:["⚠️","Verici görünmüyor",true], verici_online:["✅","Verici yeniden bağlandı"],
+  notice:["🔔","Işın kesildi (sadece bildirim)"], boot:["🔌","Alarm kutusu açıldı"], verici_offline:["⚠️","Verici görünmüyor",true], verici_online:["✅","Verici yeniden bağlandı"],
   beam_stuck:["⚠️","Işın uzun süredir kesik",true], light_on:["💡","Işık açıldı"], light_off:["🌑","Işık kapatıldı"]
 };
-const WHO = { verici:"Bariyer", bariyer:"Bariyer", kumanda:"Kumanda", alici:"Alarm kutusu", "alici-buton":"Kutu düğmesi" };
+const WHO = { verici:"Bariyer", bariyer:"Bariyer", kumanda:"Kumanda", anahtar:"Anahtar", alici:"Alarm kutusu", "alici-buton":"Kutu düğmesi" };
 function renderLog(){
   const ul=$("log");
   if(!logs.length){ ul.innerHTML='<li class="small">Henüz kayıt yok</li>'; $("sumLog").textContent=""; return; }

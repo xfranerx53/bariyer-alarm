@@ -115,7 +115,7 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - Telegram: "verici görünmüyor" mesajı kalktı; ışın uzun süre kesik uyarısı devam ediyor.
 - **Henüz yapılmadı:** alıcıya v4.0 yükleme (COM3), kablo çekimi, gerçek alarm denemesi. v4.0 bilgisayarda derlenerek denenmedi; ilk yüklemede hata çıkarsa Serial çıktısını gönder.
 
-## 6g. 433 MHz uzaktan kumanda (alıcı v4.1, 21 Aralık 2026)
+## 6g. 433 MHz uzaktan kumanda — İPTAL (23 Aralık 2026, yerine anahtar geldi, bkz. 6i)
 - Parçalar: 4 tuşlu (A-B-C-D) 433 MHz kumanda + **RX470C** alıcı modülü. (Yanındaki kare verici modülü kullanılmıyor.)
 - Bağlantı: RX470C **VCC → ESP32 3V3** (5V'a BAĞLAMA, veri ucu 5V verir ve ESP'yi bozar), **GND → GND**, **DATA → D33** (iki DATA pininden biri yeter), **ANT → 17 cm düz tek damarlı tel**.
 - Kütüphane: Arduino IDE > Kütüphane Yöneticisi > **rc-switch** (sui77) kurulmalı.
@@ -126,6 +126,18 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
 - **v4.2:** kumanda gecikmesi için alıcı toleransı 80, rf görevi 2 ms, ana döngü kumanda komutunda beklemeden Firebase'e yazar. Donanım önerisi: anten 17,3 cm düz ve dik, ESP32/röle/kablolardan uzak; RX470C VCC-GND arasına 100 nF kondansatör.
 - **v4.3:** panel komutlarının alıcıya 7-8 sn geç ulaşması giderildi: Firebase bağlantısı açık tutuluyor (HTTPClient setReuse, tek WiFiClientSecure). Beklenen gecikme ~1 sn. Okuma sıklığı 1 sn (Firebase ücretsiz kota için daha sık yapılmadı).
 - **v4.4:** kumanda tekrarları süzülüyor (A/B aynı duruma tekrar basınca kayıt ve Telegram yok, D alarm sürerken yok sayılır, B yazılmamış alarmı iptal eder). 21 Aralık: kumanda cihazda denendi, 4 tuş da tanınıyor ✅
+
+## 6i. Aç/kapa anahtarı ve "sadece bildirim" zamanlaması (alıcı v5.0, 23 Aralık 2026)
+- Kumanda ve RX470C kaldırıldı; rc-switch kütüphanesi artık gerekmiyor. Panelden "Kumanda" bölümü silindi.
+- **Anahtar** (kalıcı konumlu aç/kapa, "tık tık"): bir ucu **D33**, diğer ucu **GND** (eski kumanda DATA pini). Kontak kapalı = AÇIK.
+  - AÇIK konuma alınınca güvenlik açılır. KAPALI konuma alınınca güvenlik kapanır ve çalan alarm susar.
+  - Alarm çaldığında: KAPAT → AÇ yapınca alarm susar ve sistem yeniden devreye girer.
+  - Sadece konum değişince komut verir (80 ms parazit süzgeci). Panelden güvenliği açıp kapatmak da çalışmaya devam eder; anahtarın konumu paneli ezmez.
+  - Panelde "Anahtar: Açık/Kapalı" satırı var (status/alici/key). Olay kaydı ve Telegram: by = "anahtar".
+- **Zamanlama türü:** her programda "🚨 Alarm çalsın" veya "🔔 Sadece bildirim". Sadece bildirim saatinde ışın kesilirse siren/ışık çalışmaz, Telegram mesajı gelir (20 sn'de en fazla bir), olay kaydına "notice" yazılır.
+  - Programlar çakışırsa "Alarm çalsın" önceliklidir. Zamanlama açıkken programların dışında hiçbir şey olmaz; zamanlama kapalıyken her an alarm çalar.
+  - Firebase biçimi: `schedules = "başlangıç,bitiş,günler,tür;..."` (tür 0 = alarm, 1 = sadece bildirim; tür yoksa 0).
+- **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
 ## 6h. Sade panel (21 Aralık 2026)
 - Ana ekran: durum, "Alarmı sustur", Güvenlik açık/kapalı, "Alarm kutusu" ve "Bariyer" satırları.
