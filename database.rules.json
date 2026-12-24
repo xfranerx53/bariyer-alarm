@@ -1,6 +1,6 @@
 {
   "rules": {
-    ".read": "auth != null",
-    ".write": "auth != null"
+    ".read": "auth != null && auth.token.email != null && (auth.token.email.toLowerCase() == 'ferhatbostan53@gmail.com' || auth.token.email.toLowerCase() == 'esp@bariyer.com')",
+    ".write": "auth != null && auth.token.email != null && (auth.token.email.toLowerCase() == 'ferhatbostan53@gmail.com' || auth.token.email.toLowerCase() == 'esp@bariyer.com')"
   }
 }

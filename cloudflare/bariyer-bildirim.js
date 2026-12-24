@@ -1,5 +1,5 @@
 /* =====================================================================================
-   BARİYER ALARM — TELEFON BİLDİRİM SUNUCUSU (Cloudflare Worker, ücretsiz plan)  · v1
+   BARİYER ALARM — TELEFON BİLDİRİM SUNUCUSU (Cloudflare Worker, ücretsiz plan)  · v2
    Uygulama/panel KAPALIYKEN de telefona bildirim gönderir (standart Web Push).
    Yayın: fabrika-sevkiyat deposundaki «Bariyer bildirim sunucusu» iş akışı (Cloudflare hesabı aynı).
    Gereken bağlantı: «KV» adında KV namespace (iş akışı kendisi kurar). VAPID anahtarları ilk
@@ -16,6 +16,8 @@
 const PROJE = "bariyer-alarm";
 const IZINLI_SITELER = ["https://xfranerx53.github.io"];
 const VAPID_SUB = "https://xfranerx53.github.io/bariyer-alarm/";
+/* v2: yalnız bu hesaplar (veritabanı kurallarıyla AYNI: database.rules.json) */
+const IZINLI_HESAPLAR = ["ferhatbostan53@gmail.com", "esp@bariyer.com"];
 
 const enc = new TextEncoder();
 function b64u(buf) { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
@@ -47,6 +49,7 @@ async function jetonDogrula(jeton) {
   const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", k, b64uDec(p[2]), enc.encode(p[0] + "." + p[1]));
   const simdi = Math.floor(Date.now() / 1000);
   if (!ok || yuk.aud !== PROJE || yuk.iss !== "https://securetoken.google.com/" + PROJE || !(yuk.exp > simdi) || yuk.iat > simdi + 300 || !yuk.sub) throw new Error("jeton geçersiz");
+  if (!IZINLI_HESAPLAR.includes(String(yuk.email || "").toLowerCase())) throw new Error("yetkisiz hesap");
   return yuk.sub;
 }
 
