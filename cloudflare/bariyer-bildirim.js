@@ -148,14 +148,33 @@ async function fb(env, yol, yontem, veri, sorgu) {
   return r.json();
 }
 function istGun(ms) { return (new Date(ms + 3 * 3600e3).getUTCDay() + 6) % 7; }   // Türkiye saati, 0 = Pazartesi
+/* Otomatik açma saatleri: alarm/autoArmPlan = "gün,başlangıç,bitiş;..." (gün 0 = Pzt, dakika; başlangıç = bitiş: tüm gün;
+   başlangıç > bitiş: ertesi güne sarkar). Plan yoksa eski autoArmDays (seçili günler tüm gün). */
+function aaPlan(a) {
+  if (typeof a.autoArmPlan === "string") return a.autoArmPlan.split(";").filter(Boolean).map(p => p.split(",").map(Number)).filter(x => x.length === 3 && x.every(Number.isFinite));
+  const g = a.autoArmDays !== null && a.autoArmDays !== undefined && Number.isFinite(+a.autoArmDays) ? (+a.autoArmDays & 127) : 31;
+  return [0, 1, 2, 3, 4, 5, 6].filter(d => (g >> d) & 1).map(d => [d, 0, 0]);
+}
+/* Şu an bir aralığın içindeysek o aralığın başladığı an (ms), değilsek null */
+function aralikBasi(a, now) {
+  const gun = istGun(now), dak = Math.floor(((now + 3 * 3600e3) % 86400e3) / 60e3), geceBasi = now - ((now + 3 * 3600e3) % 86400e3);
+  let bas = null;
+  for (const [d, s, e] of aaPlan(a)) {
+    let t = null;
+    if (d === gun && (s === e || (s < e ? dak >= s && dak < e : dak >= s))) t = geceBasi + (s === e ? 0 : s * 60e3);
+    else if (d === (gun + 6) % 7 && s > e && dak < e) t = geceBasi - 86400e3 + s * 60e3;
+    if (t !== null && (bas === null || t < bas)) bas = t;
+  }
+  return bas;
+}
 async function zamanlayici(env) {
   const a = (await fb(env, "/alarm")) || {};
   const now = Date.now();
   const acik = a.autoArmOn !== false;
   const dk = Math.min(Math.max(parseInt(a.autoArmMin, 10) || 5, 1), 240);
-  const gunler = Number.isFinite(+a.autoArmDays) && a.autoArmDays !== null && a.autoArmDays !== undefined ? (+a.autoArmDays & 127) : 31;
   if (a.armed === true) { if (a.autoArmAt) await fb(env, "/alarm", "PATCH", { autoArmAt: null }); return "açık"; }
-  if (!acik || !((gunler >> istGun(now)) & 1)) { if (a.autoArmAt) await fb(env, "/alarm", "PATCH", { autoArmAt: null }); return "kapalı (otomatik açma yok)"; }
+  const bas = acik ? aralikBasi(a, now) : null;
+  if (bas === null) { if (a.autoArmAt) await fb(env, "/alarm", "PATCH", { autoArmAt: null }); return "kapalı (otomatik açma saati değil)"; }
   if (!a.autoArmAt) {
     // Ne zaman kapatıldı? Son olaylardan bul (en fazla 1 saat geriye); bulunamazsa şimdi.
     let t = now;
@@ -165,6 +184,7 @@ async function zamanlayici(env) {
       Object.values(L).forEach(x => { if (x && x.type === "disarm" && +x.t > now - 3600e3 && +x.t <= now && +x.t > son) son = +x.t; });
       if (son) t = son;
     } catch (_) {}
+    t = Math.max(t, bas);   // saat aralığından önce kapatıldıysa süre aralık başlayınca işler
     await fb(env, "/alarm", "PATCH", { autoArmAt: t + dk * 60e3 });
     return "sayım başladı";
   }

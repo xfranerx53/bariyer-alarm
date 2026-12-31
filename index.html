@@ -106,6 +106,11 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
 .sch .schh b{font-size:.9rem}
 .sch .schh .small{flex:1}
 .sch .schh button{width:auto;margin:0;padding:4px 8px;font-size:.82rem}
+.aaday{border-top:1px solid var(--line);padding:8px 0}
+.aaday label.check{margin:0;font-weight:650}
+.aarow{display:grid;grid-template-columns:1fr 1fr 40px;gap:6px;align-items:center;margin-top:4px}
+.aarow input{margin:0;padding:9px}
+.aarow button{margin:0;padding:9px 0}
 .aa .dayrow{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:6px}
 .aa .dayrow button{margin:0;padding:10px 0;font-size:.82rem}
 .aa .presets{display:flex;gap:6px}
@@ -190,11 +195,11 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
         <input id="autoArmMin" type="number" inputmode="numeric" min="1" max="240" step="1" placeholder="5">
       </div>
       <div class="field">
-        <label>Hangi günler?</label>
-        <div class="dayrow" id="autoArmDays"></div>
-        <div class="presets" style="margin-top:6px"><button type="button" class="alt" data-aa="31">Hafta içi</button><button type="button" class="alt" data-aa="96">Hafta sonu</button><button type="button" class="alt" data-aa="127">Her gün</button></div>
+        <label>Hangi gün, hangi saatler arasında?</label>
+        <div id="aaPlan"></div>
+        <div class="presets" style="margin-top:8px"><button type="button" class="alt" data-copy="31">Pazartesiyi hafta içine uygula</button><button type="button" class="alt" data-copy="127">Pazartesiyi her güne uygula</button></div>
       </div>
-      <div class="small">Anahtardan veya panelden kapatılınca süre başlar, dolunca güvenlik kendiliğinden açılır. Seçilmeyen günlerde kapalı kalır.</div>
+      <div class="small">Seçtiğin saatler içinde güvenlik kapatılırsa süre dolunca kendiliğinden açılır. Daha önce kapatıldıysa süre, saat aralığı başlayınca işler. Saat dışında kapalı kalır. İki saat aynıysa tüm gün; bitiş başlangıçtan küçükse ertesi güne sarkar.</div>
     </div>
   </details>
 
@@ -346,7 +351,7 @@ async function act(type, updates){
 }
 $("mute").onclick = async () => { if(await act("mute",{siren:false,triggered:false})) toast("Alarm susturuldu"); };
 async function armSet(on){
-  if(await act(on?"arm":"disarm",{armed:on,siren:false,triggered:false})) toast(on?"Güvenlik açıldı":"Güvenlik kapatıldı");
+  if(await act(on?"arm":"disarm",{armed:on,siren:false,triggered:false,autoArmAt:null})) toast(on?"Güvenlik açıldı":"Güvenlik kapatıldı");
 }
 $("armOn").onclick  = () => alarm.armed===true ? toast("Güvenlik zaten açık") : armSet(true);
 $("armOff").onclick = () => alarm.armed!==true ? toast("Güvenlik zaten kapalı") : armSet(false);
@@ -696,7 +701,18 @@ function alarmNotify(){
 }
 
 /* ---------- otomatik açılma (zamanlayıcıyı bildirim sunucusu çalıştırır) ---------- */
-function aaDays(){ return (alarm.autoArmDays === undefined || alarm.autoArmDays === null) ? 31 : (+alarm.autoArmDays & 127); }
+const AAGUN = ["Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar"], AAMAX = 3;
+function aaPlan(){                        // gün başına [başlangıç,bitiş] listesi (sunucudaki hesapla aynı)
+  const p = [[],[],[],[],[],[],[]];
+  if(typeof alarm.autoArmPlan === "string"){
+    alarm.autoArmPlan.split(";").filter(Boolean).map(x=>x.split(",").map(Number)).forEach(([d,a,b])=>{ if(p[d] && Number.isFinite(a) && Number.isFinite(b)) p[d].push([a,b]); });
+  }else{                                  // eski ayar: seçili günler tüm gün
+    const g = (alarm.autoArmDays === undefined || alarm.autoArmDays === null) ? 31 : (+alarm.autoArmDays & 127);
+    p.forEach((l,d)=>{ if((g>>d)&1) l.push([0,0]); });
+  }
+  return p;
+}
+function saveAaPlan(p){ setCfg({ autoArmPlan: p.flatMap((l,d)=>l.map(([a,b])=>d+","+a+","+b)).join(";") }); }
 function aaMin(){ return Math.min(Math.max(parseInt(alarm.autoArmMin,10) || 5, 1), 240); }
 $("autoArmOn").onchange = e => setCfg({ autoArmOn: e.target.checked });
 $("autoArmMin").onchange = e => {
@@ -704,16 +720,40 @@ $("autoArmMin").onchange = e => {
   if(!isFinite(n) || n < 1) return toast("1 ile 240 arası dakika yaz");
   setCfg({ autoArmMin: Math.min(n, 240) });
 };
-document.querySelectorAll("[data-aa]").forEach(b => b.onclick = () => setCfg({ autoArmDays: +b.dataset.aa }));
-$("autoArmDays").onclick = e => { const b = e.target.closest("[data-d]"); if(!b) return; setCfg({ autoArmDays: aaDays() ^ (1 << +b.dataset.d) }); };
+document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
+  const p = aaPlan(), m = +b.dataset.copy;
+  if(!p[0].length) return toast("Önce Pazartesiyi işaretleyip saatini seç");
+  p.forEach((l,d)=>{ if((m>>d)&1) p[d] = p[0].map(x=>x.slice()); });
+  saveAaPlan(p);
+});
+$("aaPlan").onchange = e => {
+  const t = e.target, d = +t.dataset.d, p = aaPlan();
+  if(t.type === "checkbox") p[d] = t.checked ? [[0,0]] : [];
+  else{ const r = p[d][+t.dataset.i]; if(!r || !t.value) return; r[+t.dataset.k] = toMin(t.value); }
+  saveAaPlan(p);
+};
+$("aaPlan").onclick = e => {
+  const t = e.target.closest("button[data-d]"); if(!t) return;
+  const d = +t.dataset.d, p = aaPlan();
+  if(t.dataset.del !== undefined) p[d].splice(+t.dataset.del,1);
+  else if(p[d].length < AAMAX) p[d].push([18*60, 8*60]);
+  saveAaPlan(p);
+};
 function renderAutoArm(){
-  const on = alarm.autoArmOn !== false, d = aaDays();
+  const on = alarm.autoArmOn !== false, p = aaPlan(), box = $("aaPlan");
   if(document.activeElement !== $("autoArmOn")) $("autoArmOn").checked = on;
   setVal("autoArmMin", aaMin());
-  $("autoArmDays").innerHTML = DAYN.map((n,i)=>'<button type="button" class="'+(((d>>i)&1)?"":"alt")+'" data-d="'+i+'">'+n+'</button>').join("");
-  document.querySelectorAll("[data-aa]").forEach(b => b.className = (+b.dataset.aa === d) ? "" : "alt");
+  const shape = p.map(l=>l.length).join("");
+  if(box.dataset.shape !== shape){
+    box.dataset.shape = shape;
+    box.innerHTML = p.map((l,d)=>'<div class="aaday"><label class="check"><input type="checkbox" data-d="'+d+'"'+(l.length?" checked":"")+'> '+AAGUN[d]+'</label>'
+      + l.map((r,i)=>'<div class="aarow"><input type="time" data-d="'+d+'" data-i="'+i+'" data-k="0" aria-label="'+AAGUN[d]+' başlangıç"><input type="time" data-d="'+d+'" data-i="'+i+'" data-k="1" aria-label="'+AAGUN[d]+' bitiş">'
+        + (i===0 ? (l.length<AAMAX ? '<button type="button" class="alt" data-d="'+d+'" title="Saat aralığı ekle">+</button>' : '<span></span>') : '<button type="button" class="alt" data-d="'+d+'" data-del="'+i+'" title="Sil">×</button>')+'</div>').join("")+'</div>').join("");
+  }
+  box.querySelectorAll('input[type="time"]').forEach(el=>{ if(document.activeElement !== el) el.value = fromMin(p[+el.dataset.d][+el.dataset.i][+el.dataset.k]); });
   $("autoArmMin").disabled = !on;
-  $("sumAutoArm").textContent = on ? aaMin()+" dk · "+(d===31?"Hafta içi":d===127?"Her gün":d===96?"Hafta sonu":d?DAYN.filter((_,i)=>(d>>i)&1).join(", "):"gün yok") : "Kapalı";
+  const gun = p.map((l,d)=>l.length?DAYN[d]:null).filter(Boolean);
+  $("sumAutoArm").textContent = on ? aaMin()+" dk · "+(gun.length===7?"Her gün":gun.length?gun.join(", "):"gün yok") : "Kapalı";
 }
 
 function renderHero(){

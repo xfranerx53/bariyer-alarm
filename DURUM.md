@@ -139,6 +139,10 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
   - Firebase biçimi: `schedules = "başlangıç,bitiş,günler,tür;..."` (tür 0 = alarm, 1 = sadece bildirim; tür yoksa 0).
 - **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
+## 6m. Otomatik açılma: gün gün saat aralığı (31 Aralık 2026)
+- `alarm/autoArmPlan` = "gün,başlangıç,bitiş;..." (gün 0=Pzt, dakika; eşitse tüm gün; bitiş küçükse ertesi güne sarkar; gün başına en fazla 3). Plan yoksa eski `autoArmDays` geçerli.
+- Aralıktan önce kapatıldıysa süre aralık başında işler. Sunucu (cloudflare) ve panel güncellendi; kutuda kod değişmedi.
+
 ## 6l. Güvenlik ekranı (31 Aralık 2026)
 - Panelde "Güvenlik ekranını bu telefonda sabitle" düğmesi: `localStorage.guvenlikKilit=1`, uygulama hep `guvenlik.html` açar (tek tuş: yeşil AÇ / kırmızı KAPAT). Panel ve ayarlar aynen duruyor.
 - Panele dönüş: üst yazıya 5 sn basılı tut + panel şifresi. Kayıtlarda `by: güvenlik`.

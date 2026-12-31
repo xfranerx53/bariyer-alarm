@@ -134,7 +134,7 @@ $("btn").onclick = async () => {
   const on = alarm.armed !== true;
   busy = true; render();
   try{
-    await update(ref(db,"alarm"), { armed:on, siren:false, triggered:false });
+    await update(ref(db,"alarm"), { armed:on, siren:false, triggered:false, autoArmAt:null });
     await push(ref(db,"log"), { type: on?"arm":"disarm", by:"güvenlik", t: serverTimestamp() });
     navigator.vibrate && navigator.vibrate(80);
   }catch(e){ failed = Date.now(); }
