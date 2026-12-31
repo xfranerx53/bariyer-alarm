@@ -139,10 +139,10 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
   - Firebase biçimi: `schedules = "başlangıç,bitiş,günler,tür;..."` (tür 0 = alarm, 1 = sadece bildirim; tür yoksa 0).
 - **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
-## 6l. Güvenlik görevlisi ekranı (31 Aralık 2026)
-- `guvenlik.html` + `manifest-guvenlik.webmanifest`: tam ekran tek tuş (yeşil AÇ / kırmızı KAPAT), ayrı uygulama olarak kurulur. Kayıtlarda `by: güvenlik`. Çıkış: üst yazıya 5 sn basılı tut.
-- Yalnız ekran kısıtlaması: giriş panel hesabıyla yapılıyor; ayrı, kısıtlı güvenlik hesabı henüz yok.
-- Kutuda ve sunucuda kod değişmedi; otomatik açılma (6k) aynen geçerli.
+## 6l. Güvenlik ekranı (31 Aralık 2026)
+- Panelde "Güvenlik ekranını bu telefonda sabitle" düğmesi: `localStorage.guvenlikKilit=1`, uygulama hep `guvenlik.html` açar (tek tuş: yeşil AÇ / kırmızı KAPAT). Panel ve ayarlar aynen duruyor.
+- Panele dönüş: üst yazıya 5 sn basılı tut + panel şifresi. Kayıtlarda `by: güvenlik`.
+- Ayrı güvenlik hesabı istenmedi. `manifest-guvenlik.webmanifest` artık kullanılmıyor.
 
 ## 6k. Otomatik güvenlik açma (31 Aralık 2026) — alarm kutusunda kod değişmedi
 - İstek: hafta içi güvenlik en fazla 5 dk kapalı kalsın; anahtardan/panelden kapatılınca süre dolunca kendiliğinden açılsın; panelden ayarlanabilsin.

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f1720">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Güvenlik">
-<link rel="manifest" href="manifest-guvenlik.webmanifest">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Güvenlik</title>
 <style>
@@ -25,10 +25,14 @@ button{font-family:inherit;cursor:pointer;border:0;color:#fff}
 #btn.kapat{background:#d32f2f}
 #btn:active{filter:brightness(.85)}
 #btn:disabled{background:#4a5663;cursor:default}
-#install,#go{padding:14px;border-radius:12px;background:#2a3a4a;font-size:1rem;font-weight:700;width:100%}
+#go,#uok,#uno{padding:14px;border-radius:12px;background:#2a3a4a;font-size:1rem;font-weight:700;width:100%}
 #login{max-width:360px;margin:0 auto;padding:40px 16px}
-#login input{width:100%;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #384a5c;background:transparent;color:#fff;font-size:1rem;user-select:text;-webkit-user-select:text}
-#go{margin-top:10px;background:#1f9d55}
+#login input,#unlock input{width:100%;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #384a5c;background:transparent;color:#fff;font-size:1rem;user-select:text;-webkit-user-select:text}
+#go,#uok{margin-top:10px;background:#1f9d55}
+#uno{margin-top:8px}
+#unlock{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:20px}
+#unlock .box{width:100%;max-width:340px;background:#0f1720;border:1px solid #384a5c;border-radius:16px;padding:18px}
+#uerr{color:#ff8a80;min-height:1.3em;margin-top:8px}
 #err{color:#ff8a80;min-height:1.3em;margin-top:8px}
 </style>
 </head>
@@ -46,12 +50,21 @@ button{font-family:inherit;cursor:pointer;border:0;color:#fff}
   <div id="top"><div id="state">Bağlanıyor…</div><div id="info"></div></div>
   <div id="warn" class="hidden"></div>
   <button id="btn" disabled>…</button>
-  <button id="install" class="hidden">Ana ekrana ekle</button>
+</div>
+
+<div id="unlock" class="hidden">
+  <div class="box">
+    <b>Panele dön</b>
+    <input id="upw" type="password" placeholder="Panel şifresi" autocomplete="off">
+    <button id="uok">Aç</button>
+    <button id="uno">Vazgeç</button>
+    <div id="uerr"></div>
+  </div>
 </div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, ref, onValue, update, push, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const app = initializeApp({
@@ -135,11 +148,20 @@ $("go").onclick = async () => {
   catch(e){ $("err").textContent = "E-posta veya şifre hatalı."; }
 };
 $("pw").addEventListener("keydown", e => { if(e.key==="Enter") $("go").click(); });
-// Çıkış gizlidir: üstteki yazıya 5 saniye basılı tut
+// Panele dönüş gizlidir: üstteki yazıya 5 saniye basılı tut, panel şifresini yaz
 let hold;
-$("top").addEventListener("pointerdown", () => { hold = setTimeout(() => { if(confirm("Bu telefondan çıkış yapılsın mı?")) signOut(auth); }, 5000); });
+const closeUnlock = () => { $("unlock").classList.add("hidden"); $("upw").value = ""; $("uerr").textContent = ""; };
+$("top").addEventListener("pointerdown", () => { hold = setTimeout(() => $("unlock").classList.remove("hidden"), 5000); });
 ["pointerup","pointerleave","pointercancel"].forEach(t => $("top").addEventListener(t, () => clearTimeout(hold)));
 $("top").addEventListener("contextmenu", e => e.preventDefault());
+$("uno").onclick = closeUnlock;
+$("uok").onclick = async () => {
+  try{
+    await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, $("upw").value));
+    localStorage.removeItem("guvenlikKilit");
+    location.replace("./");
+  }catch(e){ $("uerr").textContent = "Açılamadı. Şifreyi ve interneti kontrol et."; }
+};
 
 onAuthStateChanged(auth, u => {
   $("login").classList.toggle("hidden", !!u);
@@ -158,10 +180,6 @@ setInterval(() => { if(!$("main").classList.contains("hidden")) render(); }, 300
 async function wake(){ try{ await navigator.wakeLock.request("screen"); }catch(_){} }
 document.addEventListener("visibilitychange", () => { if(document.visibilityState==="visible") wake(); });
 
-/* ---------- uygulama olarak kurma ---------- */
-let inst = null;
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); inst = e; $("install").classList.remove("hidden"); });
-$("install").onclick = async () => { if(!inst) return; try{ inst.prompt(); await inst.userChoice; }catch(_){} inst = null; $("install").classList.add("hidden"); };
 if("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script>
 </body>
