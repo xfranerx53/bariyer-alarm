@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f1720">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Güvenlik">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest-guvenlik.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Güvenlik</title>
 <style>
@@ -144,7 +144,7 @@ $("btn").onclick = async () => {
 /* ---------- giriş ---------- */
 $("go").onclick = async () => {
   $("err").textContent = "";
-  try{ await signInWithEmailAndPassword(auth, $("em").value.trim(), $("pw").value); }
+  try{ await signInWithEmailAndPassword(auth, $("em").value.trim(), $("pw").value); localStorage.setItem("guvenlikKilit","1"); }
   catch(e){ $("err").textContent = "E-posta veya şifre hatalı."; }
 };
 $("pw").addEventListener("keydown", e => { if(e.key==="Enter") $("go").click(); });
