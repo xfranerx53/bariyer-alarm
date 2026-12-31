@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1720">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Güvenlik">
+<link rel="manifest" href="manifest-guvenlik.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Güvenlik</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#0f1720;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+.hidden{display:none!important}
+button{font-family:inherit;cursor:pointer;border:0;color:#fff}
+#main{position:fixed;inset:0;display:flex;flex-direction:column;
+  padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));gap:10px}
+#top{text-align:center;padding:6px}
+#state{font-size:1.5rem;font-weight:800}
+#info{font-size:1rem;color:#b8c4cf;min-height:1.3em;margin-top:2px}
+#warn{background:#a15c00;border-radius:12px;padding:10px;text-align:center;font-weight:700}
+#btn{flex:1;width:100%;border-radius:28px;font-size:min(22vw,18vh);font-weight:900;letter-spacing:2px;background:#4a5663}
+#btn.ac{background:#1f9d55}
+#btn.kapat{background:#d32f2f}
+#btn:active{filter:brightness(.85)}
+#btn:disabled{background:#4a5663;cursor:default}
+#install,#go{padding:14px;border-radius:12px;background:#2a3a4a;font-size:1rem;font-weight:700;width:100%}
+#login{max-width:360px;margin:0 auto;padding:40px 16px}
+#login input{width:100%;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #384a5c;background:transparent;color:#fff;font-size:1rem;user-select:text;-webkit-user-select:text}
+#go{margin-top:10px;background:#1f9d55}
+#err{color:#ff8a80;min-height:1.3em;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="login" class="hidden">
+  <h2>Güvenlik ekranı kurulumu</h2>
+  <p>Bu telefonda bir kez giriş yap. Sonra yalnız aç/kapat tuşu görünür.</p>
+  <input id="em" type="email" placeholder="E-posta" autocomplete="username">
+  <input id="pw" type="password" placeholder="Şifre" autocomplete="current-password">
+  <button id="go">Giriş yap</button>
+  <div id="err"></div>
+</div>
+
+<div id="main" class="hidden">
+  <div id="top"><div id="state">Bağlanıyor…</div><div id="info"></div></div>
+  <div id="warn" class="hidden"></div>
+  <button id="btn" disabled>…</button>
+  <button id="install" class="hidden">Ana ekrana ekle</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, onValue, update, push, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk",
+  authDomain: "bariyer-alarm.firebaseapp.com",
+  databaseURL: "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "bariyer-alarm",
+  appId: "1:168181720250:web:75f687892c329b9b4e4e83"
+});
+const auth = getAuth(app), db = getDatabase(app);
+const $ = id => document.getElementById(id);
+let alarm = null, status = {}, offset = 0, connected = false, busy = false, failed = 0, subs = [];
+const now = () => Date.now() + offset;
+
+/* ---------- zamanlama (panel ve alıcıdaki hesapla aynı): 2 alarm, 1 sadece bildirim, 0 korumasız ---------- */
+function schedMode(){
+  if(!alarm.schedOn) return 2;
+  let list = typeof alarm.schedules === "string"
+    ? alarm.schedules.split(";").map(p=>p.split(",").map(Number)).filter(x=>(x.length===3||x.length===4) && x.every(Number.isFinite)) : [];
+  if(!list.length) list = [[alarm.schedStart||0, alarm.schedEnd||0, alarm.schedDays===undefined?127:alarm.schedDays]];
+  const p = new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Istanbul",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(now()));
+  const g = t => p.find(x=>x.type===t).value;
+  const day = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].indexOf(g("weekday")), min = (+g("hour"))*60+(+g("minute")), prev = (day+6)%7;
+  let best = 0;
+  list.forEach(([a,b,d,m])=>{
+    const t = !!((d>>day)&1), y = !!((d>>prev)&1);
+    const inn = a===b ? t : a<b ? t && min>=a && min<b : (t && min>=a) || (y && min<b);
+    if(inn) best = Math.max(best, m ? 1 : 2);
+  });
+  return best;
+}
+
+function render(){
+  const b = $("btn"), ready = connected && alarm !== null;
+  const armed = !!alarm && alarm.armed === true;
+  b.disabled = !ready || busy;
+  b.className = ready ? (armed ? "kapat" : "ac") : "";
+  b.textContent = ready ? (armed ? "KAPAT" : "AÇ") : "…";
+
+  let state = "Bağlanıyor…", info = "";
+  if(ready){
+    if(alarm.siren || alarm.triggered){ state = "🚨 ALARM"; info = "Susturmak için KAPAT'a, sonra AÇ'a bas"; }
+    else if(!armed){
+      state = "Güvenlik KAPALI";
+      if(alarm.autoArmAt){
+        const k = Math.ceil((alarm.autoArmAt - now())/60000);
+        info = k > 0 ? k+" dk sonra kendiliğinden açılacak" : "Birazdan kendiliğinden açılacak";
+      }
+    }else{
+      state = "Güvenlik AÇIK";
+      const m = schedMode();
+      info = m===1 ? "Şu saatte siren çalmaz, yalnız bildirim gelir" : m===0 ? "Şu saat zamanlama dışı, alarm çalmaz" : "";
+    }
+  }
+  $("state").textContent = state; $("info").textContent = info;
+
+  const a = status.alici;
+  const boxOff = ready && !(a && a.lastSeen && now()-a.lastSeen < 100000);
+  const msg = !connected ? "İnternet yok. Tuş çalışmaz."
+    : now() - offset - failed < 6000 ? "İşlem yapılamadı. Tekrar bas."
+    : boxOff ? "Alarm kutusuna ulaşılamıyor. Yetkiliye haber ver." : "";
+  $("warn").textContent = msg; $("warn").classList.toggle("hidden", !msg);
+}
+
+$("btn").onclick = async () => {
+  if(busy || !connected || alarm === null) return;
+  const on = alarm.armed !== true;
+  busy = true; render();
+  try{
+    await update(ref(db,"alarm"), { armed:on, siren:false, triggered:false });
+    await push(ref(db,"log"), { type: on?"arm":"disarm", by:"güvenlik", t: serverTimestamp() });
+    navigator.vibrate && navigator.vibrate(80);
+  }catch(e){ failed = Date.now(); }
+  setTimeout(() => { busy = false; render(); }, 1500);   // çift basmayı engelle
+};
+
+/* ---------- giriş ---------- */
+$("go").onclick = async () => {
+  $("err").textContent = "";
+  try{ await signInWithEmailAndPassword(auth, $("em").value.trim(), $("pw").value); }
+  catch(e){ $("err").textContent = "E-posta veya şifre hatalı."; }
+};
+$("pw").addEventListener("keydown", e => { if(e.key==="Enter") $("go").click(); });
+// Çıkış gizlidir: üstteki yazıya 5 saniye basılı tut
+let hold;
+$("top").addEventListener("pointerdown", () => { hold = setTimeout(() => { if(confirm("Bu telefondan çıkış yapılsın mı?")) signOut(auth); }, 5000); });
+["pointerup","pointerleave","pointercancel"].forEach(t => $("top").addEventListener(t, () => clearTimeout(hold)));
+$("top").addEventListener("contextmenu", e => e.preventDefault());
+
+onAuthStateChanged(auth, u => {
+  $("login").classList.toggle("hidden", !!u);
+  $("main").classList.toggle("hidden", !u);
+  subs.forEach(x=>x()); subs = []; alarm = null; status = {};
+  if(!u) return;
+  subs.push(onValue(ref(db,".info/serverTimeOffset"), s => { offset = s.val()||0; }));
+  subs.push(onValue(ref(db,".info/connected"), s => { connected = !!s.val(); render(); }));
+  subs.push(onValue(ref(db,"alarm"), s => { alarm = s.val() || {}; render(); }));
+  subs.push(onValue(ref(db,"status"), s => { status = s.val() || {}; render(); }));
+  wake();
+});
+setInterval(() => { if(!$("main").classList.contains("hidden")) render(); }, 3000);
+
+/* ---------- ekran açık kalsın ---------- */
+async function wake(){ try{ await navigator.wakeLock.request("screen"); }catch(_){} }
+document.addEventListener("visibilitychange", () => { if(document.visibilityState==="visible") wake(); });
+
+/* ---------- uygulama olarak kurma ---------- */
+let inst = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); inst = e; $("install").classList.remove("hidden"); });
+$("install").onclick = async () => { if(!inst) return; try{ inst.prompt(); await inst.userChoice; }catch(_){} inst = null; $("install").classList.add("hidden"); };
+if("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+</script>
+</body>
+</html>

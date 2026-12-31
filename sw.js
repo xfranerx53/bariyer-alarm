@@ -1,10 +1,10 @@
 // Bariyer Alarm - servis çalışanı (PWA)
 // Amaç: uygulama kabuğu (index.html, simgeler) ve Firebase betikleri hafızada tutulur;
 // internet yokken uygulama boş ekran yerine açılır. Canlı veri (alarm durumu) asla hafızadan verilmez.
-const VERSION = "v8";
+const VERSION = "v9";
 const SHELL = "bariyer-shell-" + VERSION;
 const LIBS  = "bariyer-libs-" + VERSION;
-const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
+const FILES = ["./", "./index.html", "./manifest.webmanifest", "./guvenlik.html", "./manifest-guvenlik.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -40,13 +40,14 @@ self.addEventListener("fetch", e => {
   // Sadece kendi sitemizin dosyaları; Firebase veri/oturum istekleri hiç karışılmaz
   if (url.origin !== self.location.origin) return;
 
-  // Sayfanın kendisi: önce ağ (hep güncel gelsin), ağ yoksa hafızadaki kopya
+  // Sayfanın kendisi: önce ağ (hep güncel gelsin), ağ yoksa hafızadaki kopya (panel ve güvenlik ekranı ayrı)
   if (req.mode === "navigate") {
+    const page = url.pathname.endsWith("/guvenlik.html") ? "./guvenlik.html" : "./index.html";
     e.respondWith(
       fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put("./index.html", copy)); }
+        if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(page, copy)); }
         return res;
-      }).catch(() => caches.match("./index.html").then(r => r || caches.match("./")))
+      }).catch(() => caches.match(page))
     );
     return;
   }
