@@ -1,6 +1,6 @@
 {
   "rules": {
-    ".read": "auth != null && auth.token.email != null && (auth.token.email.toLowerCase() == 'ferhatbostan53@gmail.com' || auth.token.email.toLowerCase() == 'esp@bariyer.com')",
-    ".write": "auth != null && auth.token.email != null && (auth.token.email.toLowerCase() == 'ferhatbostan53@gmail.com' || auth.token.email.toLowerCase() == 'esp@bariyer.com')"
+    ".read": "auth != null && auth.token.email != null && (auth.token.email.toLowerCase() == 'ferhatbostan53@gmail.com' || auth.token.email.toLowerCase() == 'esp@bariyer.com' || auth.token.email.toLowerCase() == 'zamanlayici@bariyer.com')",
+    ".write": "auth != null && auth.token.email != null && (auth.token.email.toLowerCase() == 'ferhatbostan53@gmail.com' || auth.token.email.toLowerCase() == 'esp@bariyer.com' || auth.token.email.toLowerCase() == 'zamanlayici@bariyer.com')"
   }
 }

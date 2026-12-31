@@ -104,6 +104,10 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
 .sch .schh b{font-size:.9rem}
 .sch .schh .small{flex:1}
 .sch .schh button{width:auto;margin:0;padding:4px 8px;font-size:.82rem}
+.aa .dayrow{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:6px}
+.aa .dayrow button{margin:0;padding:10px 0;font-size:.82rem}
+.aa .presets{display:flex;gap:6px}
+.aa .presets button{margin:0;padding:7px 4px;font-size:.8rem;font-weight:600}
 .sch .dayrow{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:10px}
 .sch .dayrow button{margin:0;padding:10px 0;font-size:.82rem}
 .sch .presets{display:flex;gap:6px;margin-top:8px}
@@ -173,6 +177,23 @@ button.link{background:none;border:0;color:var(--mute);font-weight:500;font-size
   <details class="card set" id="settingsCard">
     <summary>⚙️ Ayarlar</summary>
     <div class="body inner">
+
+  <details class="set">
+    <summary>🛡️ Otomatik açılma <span class="sum" id="sumAutoArm"></span></summary>
+    <div class="body aa">
+      <label class="check"><input type="checkbox" id="autoArmOn"> Güvenlik kapatılırsa kendiliğinden açılsın</label>
+      <div class="field">
+        <label for="autoArmMin">Kaç dakika sonra?</label>
+        <input id="autoArmMin" type="number" inputmode="numeric" min="1" max="240" step="1" placeholder="5">
+      </div>
+      <div class="field">
+        <label>Hangi günler?</label>
+        <div class="dayrow" id="autoArmDays"></div>
+        <div class="presets" style="margin-top:6px"><button type="button" class="alt" data-aa="31">Hafta içi</button><button type="button" class="alt" data-aa="96">Hafta sonu</button><button type="button" class="alt" data-aa="127">Her gün</button></div>
+      </div>
+      <div class="small">Anahtardan veya panelden kapatılınca süre başlar, dolunca güvenlik kendiliğinden açılır. Seçilmeyen günlerde kapalı kalır.</div>
+    </div>
+  </details>
 
   <details class="set">
     <summary>🔇 Susturma <span class="sum" id="sumMute"></span></summary>
@@ -598,6 +619,7 @@ $("lightAlarm").onchange = e => setCfg({lightAlarm:e.target.checked});
 
 function setVal(id, v){ const el=$(id); if(document.activeElement !== el) el.value = v; }
 function renderSettings(){
+  renderAutoArm();
   const sBlink = alarm.sirenMode==="blink";
   $("sBlink").className  = sBlink ? "" : "alt";
   $("sSteady").className = sBlink ? "alt" : "";
@@ -665,6 +687,27 @@ function alarmNotify(){
   }
 }
 
+/* ---------- otomatik açılma (zamanlayıcıyı bildirim sunucusu çalıştırır) ---------- */
+function aaDays(){ return (alarm.autoArmDays === undefined || alarm.autoArmDays === null) ? 31 : (+alarm.autoArmDays & 127); }
+function aaMin(){ return Math.min(Math.max(parseInt(alarm.autoArmMin,10) || 5, 1), 240); }
+$("autoArmOn").onchange = e => setCfg({ autoArmOn: e.target.checked });
+$("autoArmMin").onchange = e => {
+  const n = parseInt(String(e.target.value).trim(), 10);
+  if(!isFinite(n) || n < 1) return toast("1 ile 240 arası dakika yaz");
+  setCfg({ autoArmMin: Math.min(n, 240) });
+};
+document.querySelectorAll("[data-aa]").forEach(b => b.onclick = () => setCfg({ autoArmDays: +b.dataset.aa }));
+$("autoArmDays").onclick = e => { const b = e.target.closest("[data-d]"); if(!b) return; setCfg({ autoArmDays: aaDays() ^ (1 << +b.dataset.d) }); };
+function renderAutoArm(){
+  const on = alarm.autoArmOn !== false, d = aaDays();
+  if(document.activeElement !== $("autoArmOn")) $("autoArmOn").checked = on;
+  setVal("autoArmMin", aaMin());
+  $("autoArmDays").innerHTML = DAYN.map((n,i)=>'<button type="button" class="'+(((d>>i)&1)?"":"alt")+'" data-d="'+i+'">'+n+'</button>').join("");
+  document.querySelectorAll("[data-aa]").forEach(b => b.className = (+b.dataset.aa === d) ? "" : "alt");
+  $("autoArmMin").disabled = !on;
+  $("sumAutoArm").textContent = on ? aaMin()+" dk · "+(d===31?"Hafta içi":d===127?"Her gün":d===96?"Hafta sonu":d?DAYN.filter((_,i)=>(d>>i)&1).join(", "):"gün yok") : "Kapalı";
+}
+
 function renderHero(){
   const hero=$("hero");
   let cls="off", dot="…", txt="Yükleniyor";
@@ -676,6 +719,10 @@ function renderHero(){
   else if(alarm.armed===true){ cls="ok"; dot="✓"; txt="Korunuyor"; }
   hero.className="card hero "+cls; $("dot").textContent=dot; $("state").textContent=txt;
   $("last").textContent = alarm.lastTrigger ? "Son alarm: "+ago(alarm.lastTrigger)+" ("+clock(alarm.lastTrigger)+")" : "Henüz alarm yok";
+  if(alarm.armed===false && alarm.autoArmAt){
+    const kalan = Math.max(0, Math.ceil((alarm.autoArmAt - now())/60000));
+    $("last").textContent = kalan > 0 ? kalan+" dk içinde kendiliğinden açılacak" : "Birazdan kendiliğinden açılacak";
+  }
   document.title = alarm.siren ? "🚨 ALARM – Bariyer" : "Bariyer Alarm";
   const active = !!(alarm.siren || alarm.triggered);
   $("mute").disabled = !active;

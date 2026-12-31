@@ -139,6 +139,14 @@ Panel düzeni: üstte durum, büyük "Alarmı sustur" butonu, iki büyük "Güve
   - Firebase biçimi: `schedules = "başlangıç,bitiş,günler,tür;..."` (tür 0 = alarm, 1 = sadece bildirim; tür yoksa 0).
 - **Henüz denenmedi** (derlenmedi, cihazda denenmedi).
 
+## 6k. Otomatik güvenlik açma (31 Aralık 2026) — alarm kutusunda kod değişmedi
+- İstek: hafta içi güvenlik en fazla 5 dk kapalı kalsın; anahtardan/panelden kapatılınca süre dolunca kendiliğinden açılsın; panelden ayarlanabilsin.
+- Nasıl: bildirim sunucusu (Cloudflare Worker, v3) dakikada bir çalışır (cron). `alarm/armed=false` ise sayım başlatır (`alarm/autoArmAt` = son "disarm" kaydının saati + süre), süre dolunca `alarm/armed=true` yazar, olay kaydı ("arm", by "otomatik") ve telefon bildirimi gönderir. Alarm kutusu `armed`'ı zaten her saniye okuduğu için kutuda değişiklik yok.
+- Ayarlar (Panel > Ayarlar > Otomatik açılma): `autoArmOn` (varsayılan açık), `autoArmMin` (varsayılan 5, 1-240), `autoArmDays` (bit 0 = Pzt; varsayılan 31 = hafta içi). Panel ana ekranda "X dk içinde kendiliğinden açılacak" yazar.
+- Anahtar KAPALI konumda kalsa da güvenlik açılır; tekrar kapatmak için anahtarı AÇ sonra KAPAT.
+- Sunucu Firebase'e kendi hesabıyla girer: `zamanlayici@bariyer.com` (ilk çalışmada açar, şifre sadece Cloudflare KV'de). Bu hesap `database.rules.json`'a eklendi.
+- Durum: sunucu adresi (/) "zamanlayıcı: ..." satırında son çalışmayı gösterir.
+
 ## 6j. Telefon bildirimi (alıcı v5.1, 23 Aralık 2026) — Telegram KALDIRILDI
 - Kullanıcı Telegram istemedi; fabrika programındaki gibi gerçek telefon bildirimi (panel kapalıyken de gelir).
 - Sunucu: Cloudflare Worker **bariyer-bildirim** (`cloudflare/bariyer-bildirim.js`, adres https://bariyer-bildirim.xfranerxx.workers.dev). Standart Web Push (VAPID + RFC 8291), KV "bariyer-bildirim" (abone listesi + VAPID anahtarı). Uçlar: / , /vapid, /abone, /sil, /gonder, /sina. Her istek Firebase giriş jetonuyla (proje bariyer-alarm) doğrulanır.

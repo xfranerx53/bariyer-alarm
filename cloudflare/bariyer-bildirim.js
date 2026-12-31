@@ -1,5 +1,5 @@
 /* =====================================================================================
-   BARİYER ALARM — TELEFON BİLDİRİM SUNUCUSU (Cloudflare Worker, ücretsiz plan)  · v2
+   BARİYER ALARM — TELEFON BİLDİRİM SUNUCUSU + OTOMATİK GÜVENLİK AÇMA (Cloudflare Worker, ücretsiz plan)  · v3
    Uygulama/panel KAPALIYKEN de telefona bildirim gönderir (standart Web Push).
    Yayın: fabrika-sevkiyat deposundaki «Bariyer bildirim sunucusu» iş akışı (Cloudflare hesabı aynı).
    Gereken bağlantı: «KV» adında KV namespace (iş akışı kendisi kurar). VAPID anahtarları ilk
@@ -11,6 +11,10 @@
      POST /sil      -> bu telefonun kaydını sil {endpoint}       (Firebase giriş jetonu)
      POST /gonder   -> tüm kayıtlı telefonlara {b, m, tag}        (Firebase giriş jetonu; alarm kutusu kullanır)
      POST /sina     -> tüm telefonlara deneme bildirimi           (Firebase giriş jetonu)
+   v3 — ZAMANLAYICI (dakikada bir, cron): güvenlik kapatıldıysa ayarlanan süre sonra (varsayılan hafta içi
+     5 dk) Firebase'de alarm/armed = true yapar; alarm kutusu bunu zaten her saniye okuduğu için kutuda kod
+     değişmez. Ayarlar (panelden): alarm/autoArmOn, autoArmMin, autoArmDays (bit 0 = Pzt). Sayım: alarm/autoArmAt.
+     Firebase'e kendi hesabıyla girer (zamanlayici@bariyer.com; ilk çalışmada açılır, şifre KV'de, kimse bilmez).
    Güvenlik: Firebase ID token Google'ın açık anahtarlarıyla doğrulanır (proje bariyer-alarm).
    ===================================================================================== */
 const PROJE = "bariyer-alarm";
@@ -18,6 +22,9 @@ const IZINLI_SITELER = ["https://xfranerx53.github.io"];
 const VAPID_SUB = "https://xfranerx53.github.io/bariyer-alarm/";
 /* v2: yalnız bu hesaplar (veritabanı kurallarıyla AYNI: database.rules.json) */
 const IZINLI_HESAPLAR = ["ferhatbostan53@gmail.com", "esp@bariyer.com"];
+const FB_KEY = "AIzaSyDGam4xOxat4xeGIWihrkyggBBBn3Vp3mk";   // panelde de açık duran web anahtarı (gizli değil)
+const DB = "https://bariyer-alarm-default-rtdb.europe-west1.firebasedatabase.app";
+const ZAMANLAYICI = "zamanlayici@bariyer.com";
 
 const enc = new TextEncoder();
 function b64u(buf) { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
@@ -109,12 +116,79 @@ async function herkeseGonder(env, veri) {
   return { gonderilen: ok, kayitli: E.length - silindi };
 }
 
+/* ---------------- Firebase (zamanlayıcı hesabı) ---------------- */
+async function idt(yol, govde) {
+  const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:" + yol + "?key=" + FB_KEY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde) });
+  return { ok: r.ok, j: await r.json().catch(() => ({})) };
+}
+async function fbJeton(env) {
+  let J = await env.KV.get("fbJeton", "json");
+  if (J && J.exp > Date.now() + 120e3) return J.idToken;
+  if (J && J.refresh) {
+    const r = await fetch("https://securetoken.googleapis.com/v1/token?key=" + FB_KEY, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(J.refresh) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.id_token) { J = { idToken: j.id_token, refresh: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 }; await env.KV.put("fbJeton", JSON.stringify(J)); return J.idToken; }
+  }
+  let H = await env.KV.get("fbHesap", "json");
+  let g = H ? await idt("signInWithPassword", { email: ZAMANLAYICI, password: H.p, returnSecureToken: true }) : { ok: false, j: {} };
+  if (!g.ok && !H) {
+    const p = b64u(crypto.getRandomValues(new Uint8Array(24)));
+    g = await idt("signUp", { email: ZAMANLAYICI, password: p, returnSecureToken: true });
+    if (g.ok) await env.KV.put("fbHesap", JSON.stringify({ p }));
+  }
+  if (!g.ok) throw new Error("Firebase girişi olmadı: " + ((g.j.error && g.j.error.message) || "?"));
+  J = { idToken: g.j.idToken, refresh: g.j.refreshToken, exp: Date.now() + (+g.j.expiresIn || 3600) * 1000 };
+  await env.KV.put("fbJeton", JSON.stringify(J));
+  return J.idToken;
+}
+async function fb(env, yol, yontem, veri, sorgu) {
+  const tk = await fbJeton(env);
+  const r = await fetch(DB + yol + ".json?auth=" + tk + (sorgu || ""), { method: yontem || "GET", headers: { "Content-Type": "application/json" }, body: veri === undefined ? undefined : JSON.stringify(veri) });
+  if (!r.ok) throw new Error("Firebase " + yol + ": " + r.status);
+  return r.json();
+}
+function istGun(ms) { return (new Date(ms + 3 * 3600e3).getUTCDay() + 6) % 7; }   // Türkiye saati, 0 = Pazartesi
+async function zamanlayici(env) {
+  const a = (await fb(env, "/alarm")) || {};
+  const now = Date.now();
+  const acik = a.autoArmOn !== false;
+  const dk = Math.min(Math.max(parseInt(a.autoArmMin, 10) || 5, 1), 240);
+  const gunler = Number.isFinite(+a.autoArmDays) && a.autoArmDays !== null && a.autoArmDays !== undefined ? (+a.autoArmDays & 127) : 31;
+  if (a.armed === true) { if (a.autoArmAt) await fb(env, "/alarm", "PATCH", { autoArmAt: null }); return "açık"; }
+  if (!acik || !((gunler >> istGun(now)) & 1)) { if (a.autoArmAt) await fb(env, "/alarm", "PATCH", { autoArmAt: null }); return "kapalı (otomatik açma yok)"; }
+  if (!a.autoArmAt) {
+    // Ne zaman kapatıldı? Son olaylardan bul (en fazla 1 saat geriye); bulunamazsa şimdi.
+    let t = now;
+    try {
+      const L = (await fb(env, "/log", "GET", undefined, '&orderBy="$key"&limitToLast=15')) || {};
+      let son = 0;
+      Object.values(L).forEach(x => { if (x && x.type === "disarm" && +x.t > now - 3600e3 && +x.t <= now && +x.t > son) son = +x.t; });
+      if (son) t = son;
+    } catch (_) {}
+    await fb(env, "/alarm", "PATCH", { autoArmAt: t + dk * 60e3 });
+    return "sayım başladı";
+  }
+  if (now >= +a.autoArmAt) {
+    await fb(env, "/alarm", "PATCH", { armed: true, autoArmAt: null });
+    await fb(env, "/log", "POST", { type: "arm", by: "otomatik", t: { ".sv": "timestamp" } });
+    await herkeseGonder(env, { b: "🛡️ Bariyer Alarm", m: "Güvenlik " + dk + " dakika dolunca otomatik açıldı.", tag: "bariyer", z: now }).catch(() => {});
+    return "otomatik açıldı";
+  }
+  return "sayım sürüyor";
+}
+
 export default {
+  async scheduled(ev, env, ctx) {
+    ctx.waitUntil(zamanlayici(env).then(d => env.KV.put("zamanDurum", JSON.stringify({ d, z: Date.now() }))).catch(e => env.KV.put("zamanDurum", JSON.stringify({ hata: String(e.message || e), z: Date.now() }))));
+  },
   async fetch(req, env) {
     const origin = req.headers.get("Origin") || "", url = new URL(req.url), yol = url.pathname;
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
     try {
-      if (req.method === "GET" && yol === "/") return cevap("Bariyer bildirim sunucusu çalışıyor ✓ (kayıtlı telefon: " + Object.keys(await aboneOku(env)).length + ")", 200, origin);
+      if (req.method === "GET" && yol === "/") {
+        const zd = (await env.KV.get("zamanDurum", "json")) || {};
+        return cevap("Bariyer bildirim sunucusu çalışıyor ✓ (kayıtlı telefon: " + Object.keys(await aboneOku(env)).length + ") · zamanlayıcı: " + (zd.hata ? "HATA " + zd.hata : (zd.d || "henüz çalışmadı")) + (zd.z ? " (" + Math.round((Date.now() - zd.z) / 1000) + " sn önce)" : ""), 200, origin);
+      }
       if (req.method === "GET" && yol === "/vapid") return cevap({ pub: (await vapid(env)).pub }, 200, origin);
       if (req.method !== "POST") return cevap({ hata: "bulunamadı" }, 404, origin);
       const uid = await jetonDogrula((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "")).catch(() => null);
